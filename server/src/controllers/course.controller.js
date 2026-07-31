@@ -48,7 +48,7 @@ export const listPublicCourses = asyncHandler(async (req, res) => {
   }
 
   const courses = await Course.find(filter)
-    .select('title slug category categories subject language thumbnail shortDescription description price mrp plans validity courseType totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse powerCourseType powerCourseDuration')
+    .select('title slug category categories subject language thumbnail shortDescription description price mrp plans validity courseType isFree totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse powerCourseType powerCourseDuration')
     .sort({ createdAt: -1 });
 
   res.json(courses);

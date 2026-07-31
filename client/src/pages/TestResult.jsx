@@ -6,6 +6,20 @@ import toast from 'react-hot-toast';
 import SecureYTPlayer from '../components/SecureYTPlayer.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
+
+const hasStoredTestSession = (testId, userId) => {
+  if (!testId || !userId) return false;
+  try {
+    const raw = localStorage.getItem(testSessionKey(testId, userId));
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return parsed?.testId === testId && parsed.submitted !== true;
+  } catch {
+    return false;
+  }
+};
+
 function SecureVideoPlayer({ url, title }) {
   const { user } = useAuth();
 
@@ -91,6 +105,7 @@ import {
   FileText,
   ChevronDown,
   ChevronUp,
+  ChevronRight,
   Loader2,
   ArrowLeft,
   Repeat,
@@ -320,11 +335,13 @@ function QuestionReview({ question, answer }) {
 
 export default function TestResult() {
   const { attemptId } = useParams();
+  const { user } = useAuth();
   const [attempt, setAttempt] = useState(null);
   const [loading, setLoading] = useState(true);
   const [openPdf, setOpenPdf] = useState(null);
   const [activeAnalysisTab, setActiveAnalysisTab] = useState('all');
   const [myAttempts, setMyAttempts] = useState([]);
+  const [downloadingReport, setDownloadingReport] = useState(false);
 
   useEffect(() => {
     api.get(`/tests/attempts/${attemptId}`)
@@ -352,9 +369,20 @@ export default function TestResult() {
   if (!attempt) return null;
 
   const test = attempt.test;
+  const attemptsForTest = myAttempts.filter(
+    (item) => item.test?._id?.toString() === test?._id?.toString() || item.test === test?._id
+  );
+  const orderedAttempts = [...attemptsForTest].sort(
+    (left, right) => (left.attemptNumber || 0) - (right.attemptNumber || 0)
+  );
+  const currentAttemptNumber = attempt.attemptNumber || orderedAttempts.find(
+    (item) => item._id?.toString() === attempt._id?.toString()
+  )?.attemptNumber || 1;
   const mins = Math.floor(attempt.timeTakenSecs / 60);
   const secs = attempt.timeTakenSecs % 60;
   const passed = attempt.percentage >= (test?.passMarks > 0 ? Math.round((test.passMarks / test.totalMarks) * 100) : 40);
+  const userId = user?._id || user?.id;
+  const activeResumeSession = test?.resumeOnExit === true && hasStoredTestSession(test?._id, userId);
 
   // Result Analytics calculations
   const totalAttempted = attempt.correct + attempt.wrong;
@@ -462,9 +490,26 @@ export default function TestResult() {
   const strongChapters = chapterList.filter(c => c.status === 'strong');
   const weakChapters = chapterList.filter(c => c.status === 'weak');
 
-  // Handle Scorecard Download via Print Layout
-  const handlePrintScorecard = () => {
-    window.print();
+  const handleDownloadReportCard = async () => {
+    if (downloadingReport) return;
+    setDownloadingReport(true);
+    try {
+      const response = await api.get(`/tests/attempts/${attemptId}/report-card`, { responseType: 'blob' });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `${(test?.title || 'test').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase() || 'test'}-attempt-${currentAttemptNumber}-report-card.pdf`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      toast.success('Report card downloaded successfully.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to download report card');
+    } finally {
+      setDownloadingReport(false);
+    }
   };
 
   // Handle Sharing
@@ -521,10 +566,11 @@ export default function TestResult() {
           </Link>
           <div className="flex gap-2">
             <button
-              onClick={handlePrintScorecard}
-              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition shadow-sm"
+              onClick={handleDownloadReportCard}
+              disabled={downloadingReport}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-50 text-slate-600 rounded-lg text-xs font-bold transition shadow-sm disabled:cursor-wait disabled:opacity-60"
             >
-              <Download size={13} /> Download Report Card
+              {downloadingReport ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />} {downloadingReport ? 'Preparing...' : 'Download Report Card'}
             </button>
             <button
               onClick={handleShareResult}
@@ -549,6 +595,9 @@ export default function TestResult() {
             <p className="text-slate-400 text-xs font-medium">
               Submitted on {new Date(attempt.submittedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </p>
+            <span className="mt-2 inline-flex rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 text-[10px] font-black uppercase tracking-wide text-indigo-700">
+              Attempt {currentAttemptNumber}
+            </span>
           </div>
 
           <ScoreGauge percentage={attempt.percentage} />
@@ -597,6 +646,42 @@ export default function TestResult() {
                 <FileText size={14} /> View Answer Solutions
               </button>
             )}
+          </div>
+        </div>
+
+        {/* ─── Attempt History ─────────────────────────────────────────────── */}
+        <div className="bg-white rounded-2xl border border-slate-100 shadow-sm p-6 mb-6">
+          <h2 className="font-bold text-slate-800 mb-4 flex items-center gap-2 text-base">
+            <Repeat size={18} className="text-brand-600" /> Attempt History
+          </h2>
+          <div className="space-y-2">
+            {(orderedAttempts.length > 0 ? orderedAttempts : [{ ...attempt, attemptNumber: currentAttemptNumber }]).map((item) => {
+              const isCurrent = item._id?.toString() === attempt._id?.toString();
+              return (
+                <Link
+                  key={item._id}
+                  to={`/test-result/${item._id}`}
+                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 transition ${
+                    isCurrent ? 'border-brand-200 bg-brand-50/70' : 'border-slate-100 bg-slate-50 hover:border-brand-200 hover:bg-brand-50/40'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-white text-xs font-black text-brand-700 shadow-sm border border-slate-100">
+                      {item.attemptNumber || 1}
+                    </span>
+                    <div>
+                      <p className="text-xs font-black text-slate-700">Attempt {item.attemptNumber || 1} {isCurrent && <span className="ml-1 text-brand-600">(Current)</span>}</p>
+                      <p className="text-[10px] font-semibold text-slate-400">{new Date(item.submittedAt).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs font-bold text-slate-600">
+                    <span>{item.correct || 0} correct</span>
+                    <span className="text-brand-700">{item.percentage || 0}%</span>
+                    <ChevronRight size={14} className="text-slate-400" />
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </div>
 
@@ -794,7 +879,7 @@ export default function TestResult() {
             // attemptsAllowed 0 = unlimited, show retake always
             // attemptsAllowed > 0 = limited, only show if remaining attempts exist
             const canRetake = attemptsAllowed === 0 || previousAttempts.length < attemptsAllowed;
-            if (!canRetake) return null;
+            if (!canRetake || activeResumeSession) return null;
             return (
               <Link
                 to={`/take-test/${test?._id}`}
@@ -861,24 +946,16 @@ export default function TestResult() {
             </thead>
             <tbody>
               <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '10px' }}>Total Questions</td>
-                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>{test?.questions?.length || 0}</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '10px', color: '#16a34a' }}>Correct Answers</td>
-                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold', color: '#16a34a' }}>{attempt.correct}</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '10px', color: '#dc2626' }}>Wrong Answers</td>
-                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold', color: '#dc2626' }}>{attempt.wrong}</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
-                <td style={{ padding: '10px' }}>Skipped Questions</td>
-                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>{attempt.unattempted}</td>
-              </tr>
-              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
                 <td style={{ padding: '10px' }}>Marks Scored</td>
                 <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>{attempt.scored} / {attempt.totalMarks}</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={{ padding: '10px' }}>Time Taken</td>
+                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>{mins}m {secs}s</td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid #e2e8f0' }}>
+                <td style={{ padding: '10px' }}>Attempt</td>
+                <td style={{ padding: '10px', textAlign: 'right', fontWeight: 'bold' }}>{currentAttemptNumber}</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #cbd5e1', background: '#f8fafc' }}>
                 <td style={{ padding: '12px 10px' }}><strong>Final Percentage Score</strong></td>

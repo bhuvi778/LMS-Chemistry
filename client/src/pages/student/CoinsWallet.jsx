@@ -111,7 +111,7 @@ export default function CoinsWallet() {
   let testCoins = 0;
   const earliestAttempts = {};
   testAttempts.forEach((attempt) => {
-    if (attempt.test?.isDailyTest) {
+    if (attempt.test?.testType === 'daily_target' || attempt.test?.isDailyTest === true) {
       const testId = attempt.test._id.toString();
       const attemptDate = new Date(attempt.submittedAt);
       if (!earliestAttempts[testId] || attemptDate < earliestAttempts[testId].date) {

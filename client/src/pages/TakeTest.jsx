@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
@@ -17,11 +17,15 @@ import {
   User,
   Bookmark,
   Coins,
+  Menu,
+  Play,
+  Save,
 } from 'lucide-react';
 
 // ─── Timer ────────────────────────────────────────────────────────────────────
-function Timer({ totalSecs, onExpire }) {
-  const [left, setLeft] = useState(totalSecs);
+function Timer({ totalSecs, startedAt, onExpire }) {
+  const getLeft = () => Math.max(0, totalSecs - Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
+  const [left, setLeft] = useState(getLeft);
   const onExpireRef = useRef(onExpire);
 
   useEffect(() => {
@@ -29,13 +33,13 @@ function Timer({ totalSecs, onExpire }) {
   }, [onExpire]);
 
   useEffect(() => {
-    if (left <= 0) {
-      onExpireRef.current();
-      return;
-    }
-    const id = setInterval(() => setLeft((l) => l - 1), 1000);
+    const id = setInterval(() => {
+      const nextLeft = getLeft();
+      setLeft(nextLeft);
+      if (nextLeft <= 0) onExpireRef.current();
+    }, 1000);
     return () => clearInterval(id);
-  }, [left]);
+  }, [startedAt, totalSecs]);
 
   const hrs = Math.floor(left / 3600);
   const mins = Math.floor((left % 3600) / 60);
@@ -60,13 +64,14 @@ function Timer({ totalSecs, onExpire }) {
 }
 
 // ─── Instructions Modal ───────────────────────────────────────────────────────
-function InstructionsModal({ test, onStart }) {
+function InstructionsModal({ test, onStart, onResume, hasResumeSession }) {
   const { user } = useAuth();
   const [checked, setChecked] = useState(false);
 
   const positiveMarks = test.questions?.[0]?.marks || 4;
   const negativeMarks = test.questions?.[0]?.negativeMarks ?? -1;
-  const showMarkingScheme = !test.isDailyTest;
+  const showMarkingScheme = !isDailyTargetTest(test);
+  const isRewardedDailyTarget = isDailyTargetTest(test);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
@@ -93,7 +98,7 @@ function InstructionsModal({ test, onStart }) {
         <div className="flex-1 overflow-y-auto bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm space-y-6 scrollbar-thin">
           {/* Dynamic notices (Attempt Cost & Limits) */}
           <div className="grid md:grid-cols-2 gap-4 select-none">
-            {user?.role !== 'admin' && (
+            {user?.role !== 'admin' && !isRewardedDailyTarget && (
               <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 text-xs text-amber-950 leading-relaxed shadow-sm">
                 <div className="font-extrabold mb-1 flex items-center gap-1.5 text-amber-800">
                   <Coins size={14} className="text-amber-600 animate-bounce" /> Attempt Cost: 1 Ace Coin
@@ -270,19 +275,101 @@ function InstructionsModal({ test, onStart }) {
             </span>
           </label>
 
-          <div className="flex justify-center pt-3 border-t border-slate-100">
-            <button
-              onClick={onStart}
-              disabled={!checked}
-              className={`px-12 py-3 rounded-xl font-black text-xs tracking-wider transition-all shadow-md uppercase cursor-pointer ${
-                checked
-                  ? 'bg-[#22c55e] hover:bg-[#15803d] text-white hover:shadow-lg scale-105 active:scale-95'
-                  : 'bg-slate-300 text-slate-500 cursor-not-allowed'
-              }`}
-            >
-              Proceed
-            </button>
+          <div className="flex flex-col justify-center gap-2 pt-3 border-t border-slate-100 sm:flex-row">
+            {hasResumeSession ? (
+              <button
+                type="button"
+                onClick={onResume}
+                disabled={!checked}
+                className={`px-8 py-3 rounded-xl font-black text-xs tracking-wider transition-all shadow-md uppercase cursor-pointer ${
+                  checked
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white hover:shadow-lg active:scale-95'
+                    : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                Resume Test
+              </button>
+            ) : (
+              <button
+                onClick={onStart}
+                disabled={!checked}
+                className={`px-12 py-3 rounded-xl font-black text-xs tracking-wider transition-all shadow-md uppercase cursor-pointer ${
+                  checked
+                    ? 'bg-[#22c55e] hover:bg-[#15803d] text-white hover:shadow-lg scale-105 active:scale-95'
+                    : 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                Proceed
+              </button>
+            )}
           </div>
+          {hasResumeSession && (
+            <p className="text-center text-[11px] font-semibold leading-relaxed text-slate-500">
+              A saved running attempt is available. Finish or submit it before starting a new attempt.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ExitTestModal({ canResumeLater, submitting, onSubmit, onContinue, onResumeLater }) {
+  return (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="bg-[#0f172a] px-5 py-4 text-white">
+          <div className="flex items-start gap-3">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-amber-400/15 text-amber-300">
+              <AlertTriangle size={20} />
+            </div>
+            <div>
+              <h2 className="text-base font-black">Leave this running test?</h2>
+              <p className="mt-1 text-xs font-semibold leading-relaxed text-white/70">
+                Choose what should happen before you go back.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3 p-5">
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={submitting}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-black text-white shadow-sm transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+          >
+            {submitting ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle size={16} />}
+            Submit Test
+          </button>
+
+          <button
+            type="button"
+            onClick={onContinue}
+            disabled={submitting}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-black text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <Play size={16} />
+            Continue Test
+          </button>
+
+          {canResumeLater && (
+            <button
+              type="button"
+              onClick={onResumeLater}
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm font-black text-indigo-700 transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <Save size={16} />
+              Save & Resume Later
+            </button>
+          )}
+
+          {!canResumeLater && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold leading-relaxed text-amber-800">
+              Resume is disabled by admin for this test. If you leave or close now, the test will be submitted.
+            </p>
+          )}
         </div>
       </div>
     </div>
@@ -336,6 +423,45 @@ const isQuestionAttempted = (selected, type) => {
     return selected !== '' && selected !== undefined && selected !== null;
   }
   return selected !== -1 && selected !== undefined && selected !== null;
+};
+
+const isDailyTargetTest = (test) => test?.testType === 'daily_target';
+
+const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
+
+const readStoredTestSession = (testId, userId) => {
+  try {
+    const raw = localStorage.getItem(testSessionKey(testId, userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.testId || parsed.testId !== testId || parsed.submitted === true) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const writeStoredTestSession = (testId, userId, payload) => {
+  if (!userId) return;
+  localStorage.setItem(testSessionKey(testId, userId), JSON.stringify({
+    ...payload,
+    testId,
+    savedAt: Date.now(),
+  }));
+};
+
+const clearStoredTestSession = (testId, userId) => {
+  if (!userId) return;
+  localStorage.removeItem(testSessionKey(testId, userId));
+};
+
+const getResumeStartTime = (session = {}, durationMins = 0) => {
+  const totalSecs = Number(durationMins || 0) * 60;
+  const remainingSecs = Number(session.remainingSecs);
+  if (totalSecs > 0 && Number.isFinite(remainingSecs) && remainingSecs >= 0) {
+    return Date.now() - Math.max(0, totalSecs - remainingSecs) * 1000;
+  }
+  return session.startTime || Date.now();
 };
 
 const getCorrectOptionIndexes = (q = {}) => {
@@ -399,6 +525,7 @@ export default function TakeTest() {
   const [loading, setLoading] = useState(true);
   const [started, setStarted] = useState(false);
   const [startTime, setStartTime] = useState(null);
+  const [resumeSession, setResumeSession] = useState(null);
 
   const [states, setStates] = useState({});
   const [answers, setAnswers] = useState({}); 
@@ -407,6 +534,8 @@ export default function TakeTest() {
   const [current, setCurrent] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [showSummaryScreen, setShowSummaryScreen] = useState(false);
+  const [showExitModal, setShowExitModal] = useState(false);
+  const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
 
   const [savedQuestionIds, setSavedQuestionIds] = useState(new Set());
   const [showReportModal, setShowReportModal] = useState(false);
@@ -415,15 +544,43 @@ export default function TakeTest() {
   const [reportingState, setReportingState] = useState(false);
 
   const answersRef = useRef(answers);
+  const tempAnswersRef = useRef(tempAnswers);
+  const statesRef = useRef(states);
+  const currentRef = useRef(current);
   const startTimeRef = useRef(startTime);
+  const testRef = useRef(test);
+  const submittedRef = useRef(false);
+  const submittingRef = useRef(false);
+  const allowNavigationRef = useRef(false);
+  const userId = user?._id || user?.id;
 
   useEffect(() => {
     answersRef.current = answers;
   }, [answers]);
 
   useEffect(() => {
+    tempAnswersRef.current = tempAnswers;
+  }, [tempAnswers]);
+
+  useEffect(() => {
+    statesRef.current = states;
+  }, [states]);
+
+  useEffect(() => {
+    currentRef.current = current;
+  }, [current]);
+
+  useEffect(() => {
     startTimeRef.current = startTime;
   }, [startTime]);
+
+  useEffect(() => {
+    testRef.current = test;
+  }, [test]);
+
+  useEffect(() => {
+    submittingRef.current = submitting;
+  }, [submitting]);
 
   const getAttemptedCount = useCallback(() => {
     const qList = test?.questions || [];
@@ -440,6 +597,22 @@ export default function TakeTest() {
       return qObj?.section === secName && isQuestionAttempted(val, qObj?.type);
     }).length;
   }, [answers, test]);
+
+  const buildStoredSessionPayload = useCallback(() => {
+    const totalSecs = Number(testRef.current?.durationMins || 0) * 60;
+    const elapsedSecs = startTimeRef.current
+      ? Math.max(0, Math.round((Date.now() - startTimeRef.current) / 1000))
+      : 0;
+    const remainingSecs = totalSecs > 0 ? Math.max(0, totalSecs - elapsedSecs) : null;
+    return {
+      answers: answersRef.current,
+      tempAnswers: tempAnswersRef.current,
+      states: statesRef.current,
+      current: currentRef.current,
+      startTime: startTimeRef.current || Date.now(),
+      remainingSecs,
+    };
+  }, []);
 
   useEffect(() => {
     api.get('/tests/saved-questions')
@@ -464,6 +637,20 @@ export default function TakeTest() {
           }
           initStates[q._id] = idx === 0 ? 'not_answered' : 'not_visited';
         });
+        const storedSession = data.resumeOnExit === true && userId
+          ? readStoredTestSession(testId, userId)
+          : null;
+        const shouldResume = new URLSearchParams(window.location.search).get('resume') === '1';
+        if (storedSession) setResumeSession(storedSession);
+        if (storedSession && shouldResume) {
+          setAnswers(storedSession.answers || initAnswers);
+          setTempAnswers(storedSession.tempAnswers || storedSession.answers || initAnswers);
+          setStates(storedSession.states || initStates);
+          setCurrent(Math.max(0, Math.min((data.questions || []).length - 1, Number(storedSession.current || 0))));
+          setStartTime(getResumeStartTime(storedSession, data.durationMins));
+          setStarted(true);
+          return;
+        }
         setAnswers(initAnswers);
         setTempAnswers(initAnswers);
         setStates(initStates);
@@ -473,10 +660,10 @@ export default function TakeTest() {
         nav('/tests');
       })
       .finally(() => setLoading(false));
-  }, [testId, nav]);
+  }, [testId, nav, userId]);
 
   const handleStart = async () => {
-    if (user?.role !== 'admin' && !test?.isDailyTest) {
+    if (user?.role !== 'admin' && !isDailyTargetTest(test)) {
       if ((user?.coins || 0) < 1) {
         toast.error('Insufficient Ace Coins! Attempting this test costs 1 Ace Coin. Go to your Coins Wallet or complete daily planner goals to earn more.');
         return;
@@ -501,13 +688,31 @@ export default function TakeTest() {
       }
     }
     
+    clearStoredTestSession(testId, userId);
+    setResumeSession(null);
     setStarted(true);
     setStartTime(Date.now());
   };
 
+  const handleResume = () => {
+    const storedSession = readStoredTestSession(testId, userId);
+    if (!storedSession) {
+      toast.error('Saved test session was not found. Please start again.');
+      setResumeSession(null);
+      return;
+    }
+    const questionCount = test?.questions?.length || 0;
+    setAnswers(storedSession.answers || answersRef.current);
+    setTempAnswers(storedSession.tempAnswers || storedSession.answers || tempAnswersRef.current);
+    setStates(storedSession.states || statesRef.current);
+    setCurrent(Math.max(0, Math.min(questionCount - 1, Number(storedSession.current || 0))));
+    setStartTime(getResumeStartTime(storedSession, test?.durationMins));
+    setStarted(true);
+  };
+
   useEffect(() => {
     const shouldAutoStart = new URLSearchParams(window.location.search).get('start') === '1';
-    if (!loading && test?.isDailyTest && shouldAutoStart && !started) {
+    if (!loading && isDailyTargetTest(test) && shouldAutoStart && !started) {
       setStarted(true);
       setStartTime(Date.now());
     }
@@ -668,16 +873,109 @@ export default function TakeTest() {
     toast.success('Selection cleared!', { id: 'clear-alert' });
   };
 
+  const buildAnswerPayload = useCallback(() => (
+    Object.entries(answersRef.current).map(([questionId, selected]) => ({
+      questionId,
+      selected,
+    }))
+  ), []);
+
+  useEffect(() => {
+    if (!started || !test?.resumeOnExit || !userId || submittedRef.current) return;
+    const payload = buildStoredSessionPayload();
+    writeStoredTestSession(testId, userId, payload);
+    setResumeSession((prev) => prev ? {
+      ...prev,
+      ...payload,
+    } : prev);
+  }, [answers, tempAnswers, states, current, startTime, started, test, testId, userId, buildStoredSessionPayload]);
+
+  const submitOnExitKeepalive = useCallback(() => {
+    const activeTest = testRef.current;
+    if (!started || activeTest?.resumeOnExit === true || submittedRef.current || submittingRef.current) return;
+    submittedRef.current = true;
+    const token = localStorage.getItem('token');
+    const timeTakenSecs = startTimeRef.current ? Math.round((Date.now() - startTimeRef.current) / 1000) : 0;
+    fetch('/api/tests/attempts', {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({
+        testId,
+        answers: buildAnswerPayload(),
+        timeTakenSecs,
+      }),
+    }).catch(() => {});
+  }, [buildAnswerPayload, started, testId]);
+
+  useEffect(() => {
+    const onPageHide = () => {
+      if (testRef.current?.resumeOnExit === true) {
+        if (started && userId && !submittedRef.current) {
+          writeStoredTestSession(testId, userId, buildStoredSessionPayload());
+        }
+        return;
+      }
+      submitOnExitKeepalive();
+    };
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [started, submitOnExitKeepalive, testId, userId, buildStoredSessionPayload]);
+
+  useEffect(() => {
+    if (!started || submittedRef.current) return undefined;
+
+    window.history.pushState({ aceTestGuard: true }, '', window.location.href);
+
+    const onPopState = () => {
+      if (allowNavigationRef.current || submittedRef.current) return;
+      window.history.pushState({ aceTestGuard: true }, '', window.location.href);
+      setShowExitModal(true);
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [started]);
+
+  useEffect(() => {
+    const onBeforeUnload = (event) => {
+      if (!started || submittedRef.current || allowNavigationRef.current) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [started]);
+
+  const handleExit = () => {
+    if (!started) {
+      nav(-1);
+      return;
+    }
+    setShowExitModal(true);
+  };
+
+  const handleResumeLaterAndExit = () => {
+    if (test?.resumeOnExit !== true || !userId) return;
+    writeStoredTestSession(testId, userId, buildStoredSessionPayload());
+    allowNavigationRef.current = true;
+    toast.success('Test saved. You can resume it later.');
+    if (window.history.length > 2) window.history.go(-2);
+    else nav(user ? '/student/practice' : '/tests', { replace: true });
+  };
+
   // Submission handler
   const submit = useCallback(async () => {
     if (submitting) return;
     setSubmitting(true);
+    submittingRef.current = true;
 
     const timeTakenSecs = startTimeRef.current ? Math.round((Date.now() - startTimeRef.current) / 1000) : 0;
-    const answerPayload = Object.entries(answersRef.current).map(([questionId, selected]) => ({
-      questionId,
-      selected,
-    }));
+    const answerPayload = buildAnswerPayload();
 
     try {
       const { data } = await api.post('/tests/attempts', {
@@ -685,13 +983,17 @@ export default function TakeTest() {
         answers: answerPayload,
         timeTakenSecs,
       });
+      submittedRef.current = true;
+      clearStoredTestSession(testId, userId);
+      allowNavigationRef.current = true;
       toast.success('Test submitted successfully!');
       nav(`/test-result/${data._id}`);
     } catch (err) {
       toast.error(err.response?.data?.message || err.message);
       setSubmitting(false);
+      submittingRef.current = false;
     }
-  }, [testId, nav, submitting]);
+  }, [buildAnswerPayload, testId, userId, nav, submitting]);
 
   const handleToggleSave = async () => {
     const qObj = questions[current];
@@ -767,12 +1069,19 @@ export default function TakeTest() {
   if (!test) return null;
 
   if (!started) {
-    return <InstructionsModal test={test} onStart={handleStart} />;
+    return (
+      <InstructionsModal
+        test={test}
+        onStart={handleStart}
+        onResume={handleResume}
+        hasResumeSession={test.resumeOnExit === true && !!resumeSession}
+      />
+    );
   }
 
   const questions = test.questions || [];
   const q = questions[current];
-  const currentFeedback = q && isQuestionAttempted(tempAnswers[q._id], q.type || 'mcq')
+  const currentFeedback = isDailyTargetTest(test) && q && isQuestionAttempted(tempAnswers[q._id], q.type || 'mcq')
     ? getAnswerFeedback(q, tempAnswers[q._id])
     : null;
 
@@ -790,16 +1099,16 @@ export default function TakeTest() {
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
         <div className="px-4 md:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <Link to="/tests" className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition flex-shrink-0">
+            <button type="button" onClick={handleExit} className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 transition flex-shrink-0" title="Back">
               <ChevronLeft size={18} />
-            </Link>
+            </button>
             <div className="min-w-0">
               <h1 className="font-bold text-slate-800 text-sm md:text-base leading-tight truncate">{test.title}</h1>
               <p className="text-xs text-slate-400 hidden md:block">Subject: <span className="text-slate-600 font-medium">{test.subject || 'Chemistry'}</span></p>
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
-            <Timer totalSecs={test.durationMins * 60} onExpire={submit} />
+            <Timer totalSecs={test.durationMins * 60} startedAt={startTime} onExpire={submit} />
             <button
               onClick={() => {
                 const currentQId = questions[current]._id;
@@ -896,9 +1205,9 @@ export default function TakeTest() {
                 </span>
               </div>
               <div className="flex items-center gap-2 md:gap-3">
-                <button
-                  type="button"
-                  onClick={handleToggleSave}
+	                <button
+	                  type="button"
+	                  onClick={handleToggleSave}
                   className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border ${
                     savedQuestionIds.has(q?._id)
                       ? 'bg-amber-500 hover:bg-amber-600 text-white border-amber-600 shadow-sm'
@@ -906,11 +1215,21 @@ export default function TakeTest() {
                   }`}
                   title={savedQuestionIds.has(q?._id) ? 'Remove Bookmark' : 'Save Question'}
                 >
-                  <Bookmark size={13} className={savedQuestionIds.has(q?._id) ? 'fill-current' : ''} />
-                  <span className="hidden sm:inline">{savedQuestionIds.has(q?._id) ? 'Saved' : 'Save'}</span>
-                </button>
+	                  <Bookmark size={13} className={savedQuestionIds.has(q?._id) ? 'fill-current' : ''} />
+	                  <span className="hidden sm:inline">{savedQuestionIds.has(q?._id) ? 'Saved' : 'Save'}</span>
+	                </button>
 
-                <button
+	                <button
+	                  type="button"
+	                  onClick={() => setMobilePaletteOpen(true)}
+	                  className="lg:hidden flex items-center justify-center w-8 h-8 rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm hover:bg-slate-50"
+	                  title="Open question palette"
+	                  aria-label="Open question palette"
+	                >
+	                  <Menu size={17} />
+	                </button>
+
+	                <button
                   type="button"
                   onClick={() => setShowReportModal(true)}
                   className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all border bg-white hover:bg-rose-50 text-slate-500 border-slate-200 hover:text-rose-650 hover:border-rose-200"
@@ -920,7 +1239,7 @@ export default function TakeTest() {
                   <span className="hidden sm:inline">Report</span>
                 </button>
 
-                {!test.isDailyTest && (
+                {!isDailyTargetTest(test) && (
                   <span className="text-xs font-bold px-2.5 py-1.5 rounded-full bg-brand-55 text-brand-800 border border-brand-100">
                     +{q?.marks || 4} / {q?.negativeMarks ?? -1}
                   </span>
@@ -1153,7 +1472,15 @@ export default function TakeTest() {
         </main>
 
         {/* Right Side: Palette Panel */}
-        <aside className="w-full lg:w-72 xl:w-80 border-t lg:border-t-0 lg:border-l border-slate-200 bg-white flex flex-col sticky top-14 h-auto lg:h-[calc(100vh-3.5rem)] overflow-y-auto">
+        {mobilePaletteOpen && (
+          <button
+            type="button"
+            aria-label="Close question palette"
+            onClick={() => setMobilePaletteOpen(false)}
+            className="fixed inset-0 z-40 bg-slate-950/50 lg:hidden"
+          />
+        )}
+        <aside className={mobilePaletteOpen ? 'fixed inset-y-0 right-0 z-50 flex w-[min(88vw,360px)] flex-col overflow-y-auto border-l border-slate-200 bg-white shadow-2xl lg:static lg:h-[calc(100vh-3.5rem)] lg:w-72 lg:shadow-none xl:w-80' : 'hidden lg:sticky lg:top-14 lg:flex lg:h-[calc(100vh-3.5rem)] lg:w-72 lg:flex-col lg:overflow-y-auto lg:border-l lg:border-slate-200 lg:bg-white xl:w-80'}>
           {/* Candidate Widget */}
           <div className="flex items-center gap-3 p-4 border-b border-slate-100">
             <div className="w-10 h-10 rounded-full bg-slate-200 border-2 border-brand-500 overflow-hidden flex items-center justify-center flex-shrink-0">
@@ -1167,6 +1494,14 @@ export default function TakeTest() {
               <p className="text-[10px] text-slate-400 font-semibold uppercase tracking-wider">Candidate</p>
               <h4 className="text-sm font-bold text-slate-800 truncate">{user?.name || 'Student'}</h4>
             </div>
+            <button
+              type="button"
+              onClick={() => setMobilePaletteOpen(false)}
+              className="lg:hidden grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close question palette"
+            >
+              <X size={17} />
+            </button>
           </div>
 
           {test.maxQuestionsToAttempt > 0 && (
@@ -1257,7 +1592,10 @@ export default function TakeTest() {
                               number={idx + 1}
                               state={states[qItem._id]}
                               isActive={current === idx}
-                              onClick={() => handleNavigateTo(idx)}
+                              onClick={() => {
+                                handleNavigateTo(idx);
+                                setMobilePaletteOpen(false);
+                              }}
                             />
                           );
                         })}
@@ -1278,7 +1616,10 @@ export default function TakeTest() {
                             number={idx + 1}
                             state={states[qItem._id]}
                             isActive={current === idx}
-                            onClick={() => handleNavigateTo(idx)}
+                            onClick={() => {
+                              handleNavigateTo(idx);
+                              setMobilePaletteOpen(false);
+                            }}
                           />
                         );
                       })}
@@ -1294,7 +1635,10 @@ export default function TakeTest() {
                     number={idx + 1}
                     state={states[qItem._id]}
                     isActive={current === idx}
-                    onClick={() => handleNavigateTo(idx)}
+                    onClick={() => {
+                      handleNavigateTo(idx);
+                      setMobilePaletteOpen(false);
+                    }}
                   />
                 ))}
               </div>
@@ -1439,6 +1783,16 @@ export default function TakeTest() {
             </form>
           </div>
         </div>
+      )}
+
+      {showExitModal && (
+        <ExitTestModal
+          canResumeLater={test.resumeOnExit === true}
+          submitting={submitting}
+          onSubmit={submit}
+          onContinue={() => setShowExitModal(false)}
+          onResumeLater={handleResumeLaterAndExit}
+        />
       )}
     </div>
   );

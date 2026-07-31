@@ -25,7 +25,8 @@ import {
   Share2,
   Coins,
   FileText,
-  Repeat
+  Repeat,
+  Play,
 } from 'lucide-react';
 
 
@@ -46,11 +47,33 @@ const DIFFICULTY_COLORS = {
   advanced: 'bg-red-100 text-red-700',
 };
 
+const DIFFICULTY_LABELS = {
+  basic: 'Easy',
+  intermediate: 'Medium',
+  advanced: 'Hard',
+};
+
 const TEST_SERIES_COIN_MINIMUM = 50;
+
+const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
+
+const getStoredTestSession = (testId, userId) => {
+  if (!testId || !userId) return null;
+  try {
+    const raw = localStorage.getItem(testSessionKey(testId, userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.testId || parsed.testId !== String(testId) || parsed.submitted === true) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
 
 export default function TestSeriesDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const userId = user?._id || user?.id;
   const nav = useNavigate();
   const [series, setSeries] = useState(null);
   const [myAttempts, setMyAttempts] = useState([]);
@@ -793,7 +816,8 @@ export default function TestSeriesDetail() {
               const attempt = testAttempts[0];
               const attemptsAllowed = test.attemptsAllowed ?? 0;
               const remainingAttempts = attemptsAllowed > 0 ? Math.max(0, attemptsAllowed - testAttempts.length) : null;
-              const canReattempt = attemptsAllowed === 0 || remainingAttempts > 0;
+              const resumeSession = test.resumeOnExit === true ? getStoredTestSession(test._id, userId) : null;
+              const canReattempt = (attemptsAllowed === 0 || remainingAttempts > 0) && !resumeSession;
               const testCanAccess = test.isFree || canAccess;
               const dc = DIFFICULTY_COLORS[test.difficulty] || DIFFICULTY_COLORS.intermediate;
 
@@ -806,7 +830,7 @@ export default function TestSeriesDetail() {
                     <h3 className="font-semibold text-slate-800 text-sm truncate">{test.title}</h3>
                     <div className="flex flex-wrap items-center gap-2 mt-1">
                       <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${dc}`}>
-                        {test.difficulty}
+                        {DIFFICULTY_LABELS[test.difficulty] || test.difficulty}
                       </span>
                       {subType && (
                         <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-50 text-violet-750 capitalize">
@@ -840,21 +864,28 @@ export default function TestSeriesDetail() {
                         >
                           Result
                         </Link>
-                        {canReattempt && testCanAccess && (
+                        {resumeSession && testCanAccess ? (
+                          <Link
+                            to={`/take-test/${test._id}?resume=1&seriesId=${series._id}`}
+                            className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700"
+                          >
+                            <Play size={13} /> Resume
+                          </Link>
+                        ) : canReattempt && testCanAccess ? (
                           <Link
                             to={`/take-test/${test._id}?seriesId=${series._id}`}
                             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700"
                           >
                             <Repeat size={13} /> Re-attempt
                           </Link>
-                        )}
+                        ) : null}
                       </div>
                     ) : testCanAccess ? (
                       <Link
-                        to={`/take-test/${test._id}?seriesId=${series._id}`}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700"
+                        to={resumeSession ? `/take-test/${test._id}?resume=1&seriesId=${series._id}` : `/take-test/${test._id}?seriesId=${series._id}`}
+                        className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-sm font-semibold ${resumeSession ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-brand-600 hover:bg-brand-700'}`}
                       >
-                        <Zap size={14} /> Start
+                        {resumeSession ? <><Play size={14} /> Resume</> : <><Zap size={14} /> Start</>}
                       </Link>
                     ) : (
                       <button

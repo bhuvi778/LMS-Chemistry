@@ -11,16 +11,126 @@ import CourseTest from '../models/CourseTest.js';
 import User from '../models/User.js';
 import CoinRedemption from '../models/CoinRedemption.js';
 import RevisionQuestion from '../models/RevisionQuestion.js';
+import DailyTarget from '../models/DailyTarget.js';
+import { generateReportCardPDF } from '../services/reportCard.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const makeSlug = (title) =>
   title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') +
   '-' + Date.now().toString(36);
 
+const PRACTICE_PAPER_QUESTION_LIMIT = 5;
+
+const normalizeDifficultyValue = (value = '') => {
+  const source = String(value).trim();
+  if (!source) return '';
+  const normalized = source.toLowerCase();
+  if (normalized === 'easy') return 'basic';
+  if (normalized === 'medium') return 'intermediate';
+  if (normalized === 'hard') return 'advanced';
+  return source;
+};
+
+const getStudentQuestions = (test) => (
+  test?.testType === 'infinite_practice'
+    ? (test.questions || []).slice(0, PRACTICE_PAPER_QUESTION_LIMIT)
+    : (test.questions || [])
+);
+
+const syncStudentQuestionCount = (test) => {
+  const serialized = typeof test?.toObject === 'function' ? test.toObject() : { ...test };
+  const questions = getStudentQuestions(serialized);
+  return {
+    ...serialized,
+    questions,
+    questionCount: questions.length,
+    ...(serialized.testType === 'infinite_practice'
+      ? { totalMarks: questions.reduce((sum, question) => sum + (question.marks || 4), 0) }
+      : {}),
+  };
+};
+
+const normalizePracticePaperPayload = (payload) => {
+  if (payload.testType !== 'infinite_practice' || !Array.isArray(payload.questions)) return payload;
+  const questions = (payload.questions || []).slice(0, PRACTICE_PAPER_QUESTION_LIMIT);
+  return {
+    ...payload,
+    questions,
+    totalMarks: questions.reduce((sum, question) => sum + (question.marks || 4), 0),
+  };
+};
+
+const normalizeTestPayload = (payload = {}, { partial = false } = {}) => {
+  const normalized = normalizePracticePaperPayload(payload);
+  const output = {
+    ...normalized,
+  };
+  if (!partial || Object.prototype.hasOwnProperty.call(normalized, 'difficulty')) {
+    output.difficulty = normalizeDifficultyValue(normalized.difficulty);
+  }
+  if (!partial || Object.prototype.hasOwnProperty.call(normalized, 'resumeOnExit')) {
+    output.resumeOnExit = normalized.resumeOnExit === true;
+  }
+  return output;
+};
+
+const getAttemptTestId = (attempt) => attempt?.test?._id || attempt?.test;
+
+const addAttemptNumbers = (attempts) => {
+  const countsByTest = new Map();
+  return attempts.map((attempt) => {
+    const testId = getAttemptTestId(attempt)?.toString() || 'unknown';
+    const nextNumber = (countsByTest.get(testId) || 0) + 1;
+    countsByTest.set(testId, nextNumber);
+    return { ...attempt, attemptNumber: nextNumber };
+  });
+};
+
+const resolveAttemptNumber = async (attempt) => {
+  const userId = attempt?.user?._id || attempt?.user;
+  const testId = getAttemptTestId(attempt);
+  if (!userId || !testId) return attempt?.attemptNumber || 1;
+
+  const attemptIds = await TestAttempt.find({ user: userId, test: testId })
+    .sort({ submittedAt: 1, createdAt: 1, _id: 1 })
+    .select('_id')
+    .lean();
+  const index = attemptIds.findIndex((item) => item._id.toString() === attempt._id.toString());
+  return index >= 0 ? index + 1 : (attempt.attemptNumber || 1);
+};
+
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const getCurrentIstPracticeWindow = (value = new Date()) => {
+  const shifted = new Date(value.getTime() + IST_OFFSET_MS);
+  const year = shifted.getUTCFullYear();
+  const month = shifted.getUTCMonth();
+  const date = shifted.getUTCDate();
+  const boundary = shifted.getUTCHours() < 6
+    ? new Date(Date.UTC(year, month, date - 1, 6, 0, 0, 0))
+    : new Date(Date.UTC(year, month, date, 6, 0, 0, 0));
+  return {
+    start: new Date(boundary.getTime() - IST_OFFSET_MS),
+    end: new Date(boundary.getTime() - IST_OFFSET_MS + DAY_MS),
+  };
+};
+
+const isAnsweredPracticeQuestion = (selected) => {
+  if (Array.isArray(selected)) return selected.length > 0;
+  return selected !== undefined && selected !== null && selected !== '' && Number(selected) !== -1;
+};
+
+const PRACTICE_TEST_TYPES = new Set(['quiz', 'live_test', 'infinite_practice', 'previous_paper']);
+
 // ─── ADMIN: Test CRUD ─────────────────────────────────────────────────────────
 export const adminListTests = asyncHandler(async (_req, res) => {
-  const tests = await Test.find()
-    .sort({ createdAt: -1 })
+  const dailyTargetTestIds = await DailyTarget.distinct('test', { targetType: 'custom_test', test: { $ne: null } });
+  const tests = await Test.find({
+    testType: { $ne: 'daily_target' },
+    _id: { $nin: dailyTargetTestIds },
+  })
+    .sort({ order: 1, createdAt: -1 })
     .select(
       '-questions.question -questions.options -questions.correct -questions.correctOptions -questions.correctNumerical -questions.videoSolutionUrl -questions.explanation -questions.image'
     );
@@ -34,7 +144,17 @@ export const adminGetTest = asyncHandler(async (req, res) => {
 });
 
 export const adminCreateTest = asyncHandler(async (req, res) => {
-  const body = { ...req.body, createdBy: req.user._id };
+  if (req.body.testType === 'daily_target') {
+    res.status(400);
+    throw new Error('Daily Target tests must be created from the Daily Target module.');
+  }
+  const body = normalizeTestPayload({
+    ...req.body,
+    createdBy: req.user._id,
+    isFree: false,
+    isDailyTest: req.body.isDailyTest === true,
+    order: Number(req.body.order) || 0,
+  });
   if (!body.slug) body.slug = makeSlug(body.title || 'test');
   const test = await Test.create(body);
   res.status(201).json(test);
@@ -43,7 +163,21 @@ export const adminCreateTest = asyncHandler(async (req, res) => {
 export const adminUpdateTest = asyncHandler(async (req, res) => {
   const test = await Test.findById(req.params.id);
   if (!test) { res.status(404); throw new Error('Test not found'); }
-  Object.assign(test, req.body);
+  if (req.body.testType === 'daily_target') {
+    res.status(400);
+    throw new Error('Daily Target tests must be managed from the Daily Target module.');
+  }
+  const updatePayload = normalizeTestPayload({
+    ...req.body,
+    testType: req.body.testType || test.testType,
+  }, { partial: true });
+  Object.assign(test, {
+    ...updatePayload,
+    isFree: false,
+    isDailyTest: req.body.isDailyTest === true,
+    order: req.body.order === undefined ? test.order : Number(req.body.order) || 0,
+    resumeOnExit: req.body.resumeOnExit === undefined ? test.resumeOnExit === true : req.body.resumeOnExit === true,
+  });
   await test.save();
   res.json(test);
 });
@@ -103,7 +237,13 @@ export const adminGetTestAttempts = asyncHandler(async (req, res) => {
 // ─── PUBLIC: List Tests (portal) ─────────────────────────────────────────────
 export const publicListTests = asyncHandler(async (req, res) => {
   const { difficulty, subject, free, q, seriesId } = req.query;
-  const filter = { isPublished: true, isActive: true };
+  const dailyTargetTestIds = await DailyTarget.distinct('test', { targetType: 'custom_test', test: { $ne: null } });
+  const filter = {
+    isPublished: true,
+    isActive: true,
+    testType: { $ne: 'daily_target' },
+    _id: { $nin: dailyTargetTestIds },
+  };
   if (difficulty) filter.difficulty = difficulty;
   if (subject) filter.subject = subject;
   if (free === 'true') filter.isFree = true;
@@ -113,7 +253,19 @@ export const publicListTests = asyncHandler(async (req, res) => {
     .select(
       '-questions.question -questions.options -questions.correct -questions.correctOptions -questions.correctNumerical -questions.videoSolutionUrl -questions.explanation -questions.image'
     );
-  res.json(tests);
+  res.json(tests.map((test) => {
+    const serialized = test.toObject();
+    const questions = getStudentQuestions(serialized);
+    return {
+      ...serialized,
+      isDailyTest: false,
+      coinReward: serialized.isDailyTest === true ? 2 : 0,
+      questionCount: questions.length,
+      ...(serialized.testType === 'infinite_practice'
+        ? { totalMarks: questions.reduce((sum, question) => sum + (question.marks || 4), 0) }
+        : {}),
+    };
+  }));
 });
 
 export const publicGetTest = asyncHandler(async (req, res) => {
@@ -147,13 +299,18 @@ export const publicGetTest = asyncHandler(async (req, res) => {
 
   if (!test) { res.status(404); throw new Error('Test not found'); }
 
-  // Check live test schedule: don't let students start if it is upcoming
-  if (test.testType === 'live_test' && test.liveStartDate) {
+  // Check scheduled tests: don't let students start before start or after end.
+  if (['live_test', 'daily_target'].includes(test.testType)) {
     const now = new Date();
-    const start = new Date(test.liveStartDate);
-    if (now < start && req.user?.role !== 'admin') {
+    const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
+    const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
+    if (start && now < start && req.user?.role !== 'admin') {
       res.status(400);
-      throw new Error('This live test has not started yet');
+      throw new Error('This test has not started yet');
+    }
+    if (end && now > end && req.user?.role !== 'admin') {
+      res.status(400);
+      throw new Error('This test has ended');
     }
   }
 
@@ -176,7 +333,10 @@ export const publicGetTest = asyncHandler(async (req, res) => {
     }
   }
 
-  res.json(test);
+  const studentTest = syncStudentQuestionCount(test);
+  studentTest.coinReward = studentTest.testType === 'daily_target' || studentTest.isDailyTest === true ? 2 : 0;
+  if (studentTest.testType !== 'daily_target') studentTest.isDailyTest = false;
+  res.json(studentTest);
 });
 
 // ─── PUBLIC: List Test Series ─────────────────────────────────────────────────
@@ -185,7 +345,7 @@ export const publicListTestSeries = asyncHandler(async (req, res) => {
   if (req.query.free === 'true') filter.isFree = true;
   const series = await TestSeries.find(filter)
     .sort({ createdAt: -1 })
-    .populate('tests.test', 'title durationMins totalMarks difficulty isFree');
+    .populate('tests.test', 'title durationMins totalMarks difficulty isFree attemptsAllowed resumeOnExit');
   res.json(series);
 });
 
@@ -196,7 +356,7 @@ export const publicGetTestSeries = asyncHandler(async (req, res) => {
     : await TestSeries.findOne({ slug: req.params.id });
   if (!series || !series.isPublished) { res.status(404); throw new Error('Test series not found'); }
   await series.populate([
-    { path: 'tests.test', select: 'title durationMins totalMarks difficulty isFree pdfUrl examTags' },
+    { path: 'tests.test', select: 'title durationMins totalMarks difficulty isFree pdfUrl examTags attemptsAllowed resumeOnExit' },
     { path: 'reviews.student', select: 'name' },
   ]);
   res.json(series);
@@ -291,24 +451,34 @@ export const submitAttempt = asyncHandler(async (req, res) => {
 
   if (!test) { res.status(404); throw new Error('Test not found'); }
 
+  if (!isCourseTest && test.testType === 'infinite_practice') {
+    test = syncStudentQuestionCount(test);
+  }
+
+  const previousAttemptCount = await TestAttempt.countDocuments({
+    user: req.user._id,
+    test: testId,
+  });
+
   if (!isCourseTest && test.attemptsAllowed > 0) {
-    const previousAttemptCount = await TestAttempt.countDocuments({
-      user: req.user._id,
-      test: testId,
-    });
     if (previousAttemptCount >= test.attemptsAllowed && req.user?.role !== 'admin') {
       res.status(400);
       throw new Error('You have used all allowed attempts for this test.');
     }
   }
 
-  // Prevent submissions of upcoming live tests
-  if (test.testType === 'live_test' && test.liveStartDate) {
+  // Prevent submissions outside scheduled test window.
+  if (['live_test', 'daily_target'].includes(test.testType)) {
     const now = new Date();
-    const start = new Date(test.liveStartDate);
-    if (now < start && req.user?.role !== 'admin') {
+    const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
+    const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
+    if (start && now < start && req.user?.role !== 'admin') {
       res.status(400);
-      throw new Error('This live test has not started yet');
+      throw new Error('This test has not started yet');
+    }
+    if (end && now > end && req.user?.role !== 'admin') {
+      res.status(400);
+      throw new Error('This test has ended');
     }
   }
 
@@ -434,11 +604,13 @@ export const submitAttempt = asyncHandler(async (req, res) => {
     unattempted,
     timeTakenSecs: timeTakenSecs || 0,
     percentage,
+    attemptNumber: previousAttemptCount + 1,
     submittedAt: new Date(),
   });
 
-  // Award +2 coins for Daily Test if it's the user's first attempt of this test
-  if (test.isDailyTest) {
+  // Award +2 coins for a Daily Target or an explicitly rewarded Daily Test,
+  // but only once for the first completed attempt.
+  if (test.testType === 'daily_target' || test.isDailyTest === true) {
     const alreadyAttempted = await TestAttempt.exists({
       user: req.user._id,
       test: testId,
@@ -466,9 +638,28 @@ export const submitAttempt = asyncHandler(async (req, res) => {
       };
       const dayMs = 24 * 60 * 60 * 1000;
       const today = startOfDay(new Date());
-      const targetStart = startOfDay(dailyTarget.startDate);
-      const targetEnd = startOfDay(dailyTarget.endDate);
-      const windowDays = Math.max(1, Math.floor((targetEnd - targetStart) / dayMs) + 1);
+      let targetStart;
+      let windowDays;
+      if (dailyTarget.autoSchedule === true) {
+        const anchor = dailyTarget.scheduleAnchorDate || dailyTarget.createdAt || new Date();
+        const shiftedAnchor = new Date(new Date(anchor).getTime() + istOffsetMs);
+        const dayOffset = Math.max(0, Number(dailyTarget.dayNumber || 1) - 1);
+        const automaticStart = new Date(Date.UTC(
+          shiftedAnchor.getUTCFullYear(),
+          shiftedAnchor.getUTCMonth(),
+          shiftedAnchor.getUTCDate() + dayOffset,
+          6,
+          0,
+          0,
+          0,
+        ) - istOffsetMs);
+        targetStart = startOfDay(automaticStart);
+        windowDays = 1;
+      } else {
+        targetStart = startOfDay(dailyTarget.startDate);
+        const targetEnd = startOfDay(dailyTarget.endDate);
+        windowDays = Math.max(1, Math.floor((targetEnd - targetStart) / dayMs) + 1);
+      }
       const cycleLengthDays = dailyTarget.loopEnabled
         ? Math.max(windowDays, Number(dailyTarget.loopCycleDays || windowDays))
         : windowDays;
@@ -505,10 +696,10 @@ export const submitAttempt = asyncHandler(async (req, res) => {
 // ─── STUDENT: My Attempts ─────────────────────────────────────────────────────
 export const myAttempts = asyncHandler(async (req, res) => {
   const attempts = await TestAttempt.find({ user: req.user._id })
-    .populate('test', 'title difficulty durationMins totalMarks isDailyTest')
-    .sort({ submittedAt: -1 });
+    .populate('test', 'title difficulty durationMins totalMarks testType isDailyTest resumeOnExit')
+    .sort({ submittedAt: 1, createdAt: 1, _id: 1 });
 
-  const attemptsObj = attempts.map(a => a.toObject());
+  const attemptsObj = addAttemptNumbers(attempts.map(a => a.toObject()));
   for (let a of attemptsObj) {
     if (!a.test) {
       const courseTest = await CourseTest.findById(a.test);
@@ -524,7 +715,36 @@ export const myAttempts = asyncHandler(async (req, res) => {
     }
   }
 
-  res.json(attemptsObj);
+  res.json(attemptsObj.reverse());
+});
+
+// ─── STUDENT: Daily Goal practice-question progress ─────────────────────────
+// This intentionally counts submitted questions from normal practice tests and
+// excludes tests linked to Daily Target. Daily Target has its own progress
+// model and must not inflate the student's independent practice goal.
+export const getDailyPracticeProgress = asyncHandler(async (req, res) => {
+  const { start, end } = getCurrentIstPracticeWindow();
+  const dailyTargetTestIds = await DailyTarget.distinct('test', { test: { $ne: null } });
+  const attempts = await TestAttempt.find({
+    user: req.user._id,
+    submittedAt: { $gte: start, $lt: end },
+    test: { $nin: dailyTargetTestIds },
+  }).select('answers test submittedAt').populate('test', 'testType');
+
+  const practiceAttempts = attempts.filter((attempt) => (
+    attempt.test && PRACTICE_TEST_TYPES.has(attempt.test.testType)
+  ));
+
+  const completedQuestions = practiceAttempts.reduce((total, attempt) => (
+    total + (attempt.answers || []).filter((answer) => isAnsweredPracticeQuestion(answer.selected)).length
+  ), 0);
+
+  res.json({
+    completedQuestions,
+    attemptsCount: practiceAttempts.length,
+    windowStart: start,
+    windowEnd: end,
+  });
 });
 
 export const getAttemptResult = asyncHandler(async (req, res) => {
@@ -535,6 +755,8 @@ export const getAttemptResult = asyncHandler(async (req, res) => {
   if (attempt.user._id.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
     res.status(403); throw new Error('Access denied');
   }
+
+  const attemptNumber = await resolveAttemptNumber(attempt);
 
   if (!attempt.test) {
     const courseTest = await CourseTest.findById(attempt.toObject().test);
@@ -553,11 +775,52 @@ export const getAttemptResult = asyncHandler(async (req, res) => {
           options: (q.options || []).map(opt => typeof opt === 'string' ? { text: opt } : opt)
         }))
       };
+      attemptObj.attemptNumber = attemptNumber;
       return res.json(attemptObj);
     }
   }
 
-  res.json(attempt);
+  const attemptObj = attempt.toObject();
+  attemptObj.attemptNumber = attemptNumber;
+  if (attemptObj.test?.testType === 'infinite_practice') {
+    attemptObj.test = syncStudentQuestionCount(attemptObj.test);
+  }
+  res.json(attemptObj);
+});
+
+export const downloadAttemptReportCard = asyncHandler(async (req, res) => {
+  const attempt = await TestAttempt.findById(req.params.id)
+    .populate('test')
+    .populate('user', 'name email studentId');
+  if (!attempt) {
+    res.status(404);
+    throw new Error('Attempt not found');
+  }
+  if (attempt.user?._id?.toString() !== req.user._id.toString() && req.user.role !== 'admin') {
+    res.status(403);
+    throw new Error('Access denied');
+  }
+  if (!attempt.test) {
+    res.status(404);
+    throw new Error('Test data is not available for this report card.');
+  }
+
+  const attemptNumber = await resolveAttemptNumber(attempt);
+  const attemptObj = attempt.toObject();
+  attemptObj.attemptNumber = attemptNumber;
+  const pdfBuffer = await generateReportCardPDF({
+    attempt: attemptObj,
+    test: attemptObj.test,
+    student: attemptObj.user,
+  });
+  const safeTitle = String(attemptObj.test.title || 'test')
+    .replace(/[^a-z0-9]+/gi, '-')
+    .replace(/^-|-$/g, '')
+    .toLowerCase() || 'test';
+
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${safeTitle}-attempt-${attemptNumber}-report-card.pdf"`);
+  res.send(pdfBuffer);
 });
 
 // ─── COURSE: Tests for a specific course (enrolled students + free) ───────────
@@ -572,10 +835,10 @@ export const getCourseTests = asyncHandler(async (req, res) => {
       path: 'testSeries',
       populate: {
         path: 'tests.test',
-        select: 'title durationMins totalMarks difficulty isFree pdfUrl solutionPdfUrl videoSolutionUrl attemptsAllowed questions',
+        select: 'title durationMins totalMarks difficulty isFree pdfUrl solutionPdfUrl videoSolutionUrl attemptsAllowed resumeOnExit questions',
       },
     })
-    .populate('standaloneTests', 'title durationMins totalMarks difficulty isFree pdfUrl solutionPdfUrl videoSolutionUrl attemptsAllowed');
+    .populate('standaloneTests', 'title durationMins totalMarks difficulty isFree pdfUrl solutionPdfUrl videoSolutionUrl attemptsAllowed resumeOnExit');
 
   if (!course) { res.status(404); throw new Error('Course not found'); }
 

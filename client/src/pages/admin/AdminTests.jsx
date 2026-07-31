@@ -10,8 +10,6 @@ import {
   Search,
   Clock,
   Star,
-  Lock,
-  Unlock,
   Eye,
   EyeOff,
   BookOpen,
@@ -21,16 +19,37 @@ import {
 } from 'lucide-react';
 
 const DIFFICULTY_COLORS = {
+  Easy: 'bg-emerald-100 text-emerald-700',
+  Medium: 'bg-amber-100 text-amber-700',
+  Hard: 'bg-red-100 text-red-700',
   basic: 'bg-emerald-100 text-emerald-700',
   intermediate: 'bg-amber-100 text-amber-700',
   advanced: 'bg-red-100 text-red-700',
 };
 
+const DIFFICULTY_LABELS = {
+  Easy: 'Easy (Level 1)',
+  basic: 'Easy (Level 1)',
+  Medium: 'Medium (Level 2)',
+  intermediate: 'Medium (Level 2)',
+  Hard: 'Hard (Level 3)',
+  advanced: 'Hard (Level 3)',
+};
+
+const TEST_TYPE_OPTIONS = [
+  { value: 'all', label: 'All Types' },
+  { value: 'test_series', label: 'Test Series' },
+  { value: 'previous_paper', label: 'Previous Paper' },
+  { value: 'quiz', label: 'Quiz' },
+  { value: 'live_test', label: 'Live Test' },
+  { value: 'infinite_practice', label: 'Practice Papers' },
+];
+
 export default function AdminTests() {
   const [tests, setTests] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('all'); // all | free | paid
+  const [typeFilter, setTypeFilter] = useState('all');
 
   const load = async () => {
     setLoading(true);
@@ -69,9 +88,8 @@ export default function AdminTests() {
 
   const filtered = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
-    const matchF =
-      filter === 'all' ? true : filter === 'free' ? t.isFree : !t.isFree;
-    return matchQ && matchF;
+    const matchType = typeFilter === 'all' || t.testType === typeFilter;
+    return matchQ && matchType;
   });
 
   return (
@@ -96,8 +114,8 @@ export default function AdminTests() {
       <div className="grid grid-cols-3 gap-4">
         {[
           { label: 'Total Tests', value: tests.length, color: 'text-brand-600' },
-          { label: 'Free Tests', value: tests.filter((t) => t.isFree).length, color: 'text-emerald-600' },
           { label: 'Published', value: tests.filter((t) => t.isPublished).length, color: 'text-blue-600' },
+          { label: 'Active', value: tests.filter((t) => t.isActive !== false).length, color: 'text-emerald-600' },
         ].map((s) => (
           <div key={s.label} className="bg-white rounded-xl border border-slate-100 p-4 shadow-sm">
             <div className={`text-2xl font-bold ${s.color}`}>{s.value}</div>
@@ -107,7 +125,7 @@ export default function AdminTests() {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3 items-center">
+      <div className="flex flex-wrap gap-3 items-center">
         <div className="relative flex-1 max-w-sm">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
@@ -117,19 +135,15 @@ export default function AdminTests() {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <div className="flex gap-1 bg-slate-100 p-1 rounded-xl">
-          {['all', 'free', 'paid'].map((f) => (
-            <button
-              key={f}
-              onClick={() => setFilter(f)}
-              className={`px-3 py-1.5 rounded-lg text-sm font-medium capitalize transition ${
-                filter === f ? 'bg-white shadow text-slate-800' : 'text-slate-500 hover:text-slate-700'
-              }`}
-            >
-              {f}
-            </button>
+        <select
+          className="min-w-[190px] border border-slate-200 bg-white rounded-xl px-3 py-2 text-sm font-semibold text-slate-650 focus:outline-none focus:border-brand-400"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+        >
+          {TEST_TYPE_OPTIONS.map((type) => (
+            <option key={type.value} value={type.value}>{type.label}</option>
           ))}
-        </div>
+        </select>
       </div>
 
       {/* Table */}
@@ -153,7 +167,7 @@ export default function AdminTests() {
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Difficulty</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Questions</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Duration</th>
-                <th className="text-left px-4 py-3 font-semibold text-slate-600">Access</th>
+                <th className="text-left px-4 py-3 font-semibold text-slate-600">Priority</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Status</th>
                 <th className="px-4 py-3"></th>
               </tr>
@@ -171,21 +185,25 @@ export default function AdminTests() {
                       previous_paper: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700">Prev. Paper</span>,
                       quiz: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 text-violet-700">Quiz</span>,
                       live_test: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-700">Live Test</span>,
-                      infinite_practice: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Infinite Practice</span>,
+                      infinite_practice: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Practice Papers</span>,
                     }[t.testType] || <span className="text-xs text-slate-400">—</span>}
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`px-2 py-0.5 rounded-full text-xs font-semibold capitalize ${DIFFICULTY_COLORS[t.difficulty] || 'bg-slate-100 text-slate-600'}`}>
-                      {t.difficulty}
-                    </span>
+                    {t.difficulty ? (
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${DIFFICULTY_COLORS[t.difficulty] || 'bg-slate-100 text-slate-600'}`}>
+                        {DIFFICULTY_LABELS[t.difficulty] || t.difficulty}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-slate-400">Not set</span>
+                    )}
                   </td>
                   <td className="px-4 py-3 text-slate-600">{t.questions?.length || 0} Qs</td>
                   <td className="px-4 py-3 text-slate-600 flex items-center gap-1">
                     <Clock size={12} /> {t.durationMins} min
                   </td>
                   <td className="px-4 py-3">
-                    <span className={`flex items-center gap-1 text-xs font-medium ${t.isFree ? 'text-emerald-600' : 'text-slate-500'}`}>
-                      {t.isFree ? <><Unlock size={12} /> Free</> : <><Lock size={12} /> Paid</>}
+                    <span className="inline-flex min-w-8 justify-center rounded-md bg-brand-50 px-2 py-1 text-xs font-bold text-brand-700">
+                      {t.order ?? 0}
                     </span>
                   </td>
                   <td className="px-4 py-3">

@@ -1,14 +1,48 @@
-import { useEffect, useState } from 'react';
-import { Flame, Calendar as CalendarIcon, Award, CheckCircle, Zap } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Flame, Calendar as CalendarIcon, Award, CheckCircle, Zap, BarChart3, Clock3, Target } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
 import api from '../../api/client.js';
 import LogoLoader from '../../components/LogoLoader.jsx';
+
+const dateKeyInIndia = (value = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+}).format(new Date(value));
+
+const attemptMetrics = (attempt) => {
+  const correct = Math.max(0, Number(attempt.correct) || 0);
+  const wrong = Math.max(0, Number(attempt.wrong) || 0);
+  let solved = correct + wrong;
+
+  // Older attempts may not have correct/wrong counters. Count answered rows as a safe fallback.
+  if (!solved && Array.isArray(attempt.answers)) {
+    solved = attempt.answers.filter((answer) => {
+      const selected = answer?.selected;
+      return Array.isArray(selected) ? selected.length > 0 : selected !== undefined && selected !== null && Number(selected) !== -1;
+    }).length;
+  }
+
+  return {
+    correct,
+    wrong,
+    solved,
+    seconds: Math.max(0, Number(attempt.timeTakenSecs) || 0),
+  };
+};
+
+const formatDuration = (seconds) => {
+  const total = Math.max(0, Math.round(seconds || 0));
+  if (!total) return '0m';
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return mins ? `${mins}m ${secs}s` : `${secs}s`;
+};
 
 export default function Streak() {
   const { user, setUser } = useAuth();
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(user);
   const [attempts, setAttempts] = useState([]);
+  const [historyPeriod, setHistoryPeriod] = useState('week');
 
   // Fetch streak ping & attempts on mount
   useEffect(() => {
@@ -42,13 +76,13 @@ export default function Streak() {
   const longestStreak = u.longestStreak || 0;
   const streakFrozen = u.streakFrozen || false;
 
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = dateKeyInIndia();
   const activeDays = u.activeDays || [];
   
   const attendedToday = activeDays.includes(todayStr);
   const attemptedToday = attempts.some(a => {
     if (!a.submittedAt) return false;
-    const attemptDate = new Date(a.submittedAt).toISOString().split('T')[0];
+    const attemptDate = dateKeyInIndia(a.submittedAt);
     return attemptDate === todayStr;
   });
 
@@ -92,6 +126,41 @@ export default function Streak() {
       progress: attemptedToday ? 'Active Today' : 'Pending activity'
     }
   ];
+
+  const historyAttempts = useMemo(() => {
+    const now = new Date();
+    const from = new Date(now);
+    if (historyPeriod === 'week') {
+      from.setDate(now.getDate() - 6);
+    } else if (historyPeriod === 'month') {
+      from.setDate(1);
+    } else {
+      from.setMonth(now.getMonth() - 2, 1);
+    }
+    from.setHours(0, 0, 0, 0);
+
+    return attempts
+      .filter((attempt) => {
+        const submittedAt = new Date(attempt.submittedAt || attempt.createdAt);
+        return submittedAt >= from;
+      })
+      .sort((a, b) => new Date(b.submittedAt || b.createdAt) - new Date(a.submittedAt || a.createdAt));
+  }, [attempts, historyPeriod]);
+
+  const historySummary = useMemo(() => historyAttempts.reduce((summary, attempt) => {
+    const metrics = attemptMetrics(attempt);
+    summary.questions += metrics.solved;
+    summary.correct += metrics.correct;
+    summary.seconds += metrics.seconds;
+    return summary;
+  }, { questions: 0, correct: 0, seconds: 0 }), [historyAttempts]);
+
+  const historyAccuracy = historySummary.questions
+    ? Math.round((historySummary.correct / historySummary.questions) * 100)
+    : 0;
+  const averageTimePerQuestion = historySummary.questions
+    ? historySummary.seconds / historySummary.questions
+    : 0;
 
   if (loading) {
     return (
@@ -151,6 +220,46 @@ export default function Streak() {
           <Zap size={40} className="text-yellow-500 shrink-0" />
         </div>
       </div>
+
+      <section className="overflow-hidden rounded-3xl border border-slate-800 bg-[#131d33] p-5 text-white shadow-sm sm:p-7">
+        <div className="border-b border-white/10 pb-5">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-xl font-extrabold"><BarChart3 size={21} className="text-sky-400" /> History of Qs Solved</h2>
+            <p className="mt-1 text-xs font-semibold text-slate-400">Real test attempts and time data from your account.</p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex gap-2 overflow-x-auto rounded-2xl border border-slate-700/80 bg-slate-900/35 p-1">
+          {[
+            { key: 'week', label: 'This Week' },
+            { key: 'month', label: 'This Month' },
+            { key: 'threeMonths', label: 'Last 3 Months' },
+          ].map((tab) => (
+            <button key={tab.key} type="button" onClick={() => setHistoryPeriod(tab.key)} className={`min-w-max flex-1 rounded-xl px-4 py-2.5 text-sm font-bold transition ${historyPeriod === tab.key ? 'bg-slate-800 text-sky-300 ring-1 ring-sky-500/70' : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'}`}>
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="mt-5 grid gap-3 md:grid-cols-3">
+          <div className="rounded-2xl border border-violet-500/70 bg-slate-900/30 p-5 text-center">
+            <div className="text-3xl font-black text-sky-300">{historySummary.questions}</div>
+            <div className="mt-1 text-sm font-semibold text-slate-400">Qs Solved</div>
+            <Target size={28} className="mx-auto mt-4 text-violet-400" />
+          </div>
+          <div className="rounded-2xl border border-amber-500/70 bg-slate-900/30 p-5 text-center">
+            <div className="text-3xl font-black text-sky-300">{formatDuration(averageTimePerQuestion)}</div>
+            <div className="mt-1 text-sm font-semibold text-slate-400">Time per Qs</div>
+            <Clock3 size={28} className="mx-auto mt-4 text-amber-400" />
+          </div>
+          <div className="rounded-2xl border border-emerald-500/70 bg-slate-900/30 p-5 text-center">
+            <div className="text-3xl font-black text-sky-300">{historyAccuracy}%</div>
+            <div className="mt-1 text-sm font-semibold text-slate-400">Accuracy</div>
+            <div className="mx-auto mt-4 grid h-7 w-7 place-items-center rounded-full border-4 border-emerald-500 text-[10px] font-black text-emerald-300">%</div>
+          </div>
+        </div>
+
+      </section>
 
       <div className="grid lg:grid-cols-[1.5fr,1fr] gap-6">
         {/* Calendar Box */}

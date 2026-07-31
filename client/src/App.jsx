@@ -267,6 +267,7 @@ export default function App() {
           <Route path="downloads" element={<Downloads />} />
           <Route path="live-classes" element={<StudentLiveClasses />} />
           <Route path="yt-lectures" element={<YtLectures />} />
+          <Route path="yt-lectures/:playlistId/:lectureId" element={<YtLectures />} />
           <Route path="flashcards" element={<Flashcards />} />
           <Route path="ncert-toolbox" element={<NcertToolbox />} />
           <Route path="boosters" element={<Boosters />} />

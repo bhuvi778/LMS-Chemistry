@@ -6,11 +6,13 @@ import {
   Search, Filter, X, Mail, Phone, Calendar, ShieldCheck,
   KeyRound, LogOut, Loader2, Users as UsersIcon, User, BookOpen,
   Lock, Copy, RefreshCw, Check, Eye, EyeOff, ExternalLink,
-  UserPlus, PlusCircle, Trash2, GraduationCap, ListChecks, Coins, Layers, Flame,
+  UserPlus, PlusCircle, Trash2, GraduationCap, ListChecks, Coins, Layers, Flame, Download,
 } from 'lucide-react';
 import Pagination, { usePaged } from '../../components/Pagination.jsx';
 
 const PAGE_SIZE = 12;
+
+const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
 const initialsOf = (name = '') =>
   name.split(' ').map((p) => p[0]).filter(Boolean).slice(0, 2).join('').toUpperCase() || '?';
@@ -104,9 +106,45 @@ export default function AdminStudents() {
   useEffect(() => setPage(1), [q, catFilter, courseFilter, planFilter, validityFilter]);
   const paged = usePaged(filtered, page, PAGE_SIZE);
 
+  const exportStudents = () => {
+    if (!filtered.length) {
+      toast.error('No students available to export');
+      return;
+    }
+
+    const header = ['Name', 'Student ID', 'Email', 'Phone', 'Joined Date', 'Courses', 'Plans', 'Account Status'];
+    const rows = filtered.map((student) => {
+      const enrollments = student.enrollments || [];
+      const courses = [...new Set(enrollments.map((enrollment) => enrollment.course?.title).filter(Boolean))].join('; ');
+      const plans = [...new Set(enrollments.map((enrollment) => enrollment.planType).filter(Boolean))].join('; ');
+      return [
+        student.name,
+        student.studentId,
+        student.email,
+        student.phone,
+        student.createdAt ? new Date(student.createdAt).toLocaleDateString('en-IN') : '',
+        courses,
+        plans,
+        student.isActive === false ? 'Inactive' : 'Active',
+      ];
+    });
+
+    const csv = [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'students.csv';
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    toast.success(`${filtered.length} student${filtered.length === 1 ? '' : 's'} exported`);
+  };
+
   return (
     <div>
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
+      <div className="mb-6">
         <div>
           <h1 className="font-display text-3xl font-extrabold flex items-center gap-2">
             <UsersIcon className="text-brand-600" /> Students
@@ -115,12 +153,19 @@ export default function AdminStudents() {
             {filtered.length} of {list.length} students{catFilter !== 'ALL' ? ` in ${catFilter}` : ''}
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 items-center">
           <button
             onClick={() => setShowAdd(true)}
-            className="btn-primary text-sm flex items-center gap-1.5"
+            className="btn-primary text-sm flex items-center justify-center gap-1.5 w-full"
           >
             <UserPlus size={16} /> Add Student
+          </button>
+          <button
+            type="button"
+            onClick={exportStudents}
+            className="btn-outline text-sm flex items-center justify-center gap-1.5 w-full"
+          >
+            <Download size={16} /> Export CSV
           </button>
 
           {/* Category Filter */}
@@ -129,7 +174,7 @@ export default function AdminStudents() {
             <select
               value={catFilter}
               onChange={(e) => setCatFilter(e.target.value)}
-              className="input !pl-8 !py-2 text-sm min-w-[150px]"
+              className="input !pl-8 !py-2 text-sm w-full"
             >
               {categories.map((c) => (
                 <option key={c} value={c}>{c === 'ALL' ? 'All Categories' : c}</option>
@@ -141,7 +186,7 @@ export default function AdminStudents() {
           <select
             value={courseFilter}
             onChange={(e) => setCourseFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[140px] max-w-[180px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Courses</option>
             {uniqueCourses.map((c) => (
@@ -153,7 +198,7 @@ export default function AdminStudents() {
           <select
             value={planFilter}
             onChange={(e) => setPlanFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[120px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Plans</option>
             <option value="batch">Starter Plan</option>
@@ -165,7 +210,7 @@ export default function AdminStudents() {
           <select
             value={validityFilter}
             onChange={(e) => setValidityFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[130px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Status</option>
             <option value="ACTIVE">Active Plan</option>
@@ -173,13 +218,13 @@ export default function AdminStudents() {
           </select>
 
           {/* Search Input */}
-          <div className="relative">
+          <div className="relative w-full">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search name, email, ID, phone…"
-              className="input pl-9 !py-2 text-sm w-64"
+              className="input pl-9 !py-2 text-sm w-full"
             />
           </div>
         </div>
@@ -508,20 +553,16 @@ function StudentModal({ id, onClose, onChanged }) {
   const filteredCourses = useMemo(() => {
     const s = courseSearch.toLowerCase();
     return allCourses.filter(
-      (c) => (c.title?.toLowerCase().includes(s) || c.category?.toLowerCase().includes(s))
+      (c) => !c.isPowerCourse &&
+        (c.title?.toLowerCase().includes(s) || c.category?.toLowerCase().includes(s))
     );
   }, [allCourses, courseSearch]);
 
   const openEnroll = () => {
     if (!allCourses.length) {
-      Promise.all([
-        api.get('/courses'),
-        api.get('/courses?isPowerCourse=true')
-      ]).then(([cRes, pRes]) => {
-        const std = cRes.data?.courses || cRes.data || [];
-        const pwr = pRes.data || [];
-        setAllCourses([...std, ...pwr]);
-      }).catch(() => {});
+      api.get('/courses?isPowerCourse=false')
+        .then((r) => setAllCourses(r.data?.courses || r.data || []))
+        .catch(() => {});
     }
     setShowEnroll(true);
   };
@@ -652,11 +693,19 @@ function StudentModal({ id, onClose, onChanged }) {
     }
   };
 
-  const removeSeriesEnrollment = async (seriesId) => {
+  const removeSeriesEnrollment = async (enrollment) => {
     if (!confirm('Remove this test series enrollment?')) return;
-    setEnrollSeriesBusy(seriesId);
+    const enrollmentId = enrollment?._id;
+    const seriesId = String(enrollment?.testSeries?._id || enrollment?.testSeries || '');
+    setEnrollSeriesBusy(enrollmentId || seriesId);
     try {
-      await api.delete(`/admin/students/${id}/enroll-test-series/${seriesId}`);
+      if (enrollmentId) {
+        await api.delete(`/admin/students/${id}/test-series-enrollments/${enrollmentId}`);
+      } else if (seriesId) {
+        await api.delete(`/admin/students/${id}/enroll-test-series/${seriesId}`);
+      } else {
+        throw new Error('Enrollment id missing');
+      }
       toast.success('Enrollment removed');
       load();
       onChanged?.();
@@ -1308,12 +1357,12 @@ function StudentModal({ id, onClose, onChanged }) {
                           {e.paymentStatus === 'paid' ? 'Paid' : 'Unpaid'}
                         </span>
                         <button
-                          disabled={enrollSeriesBusy === String(e.testSeries?._id || e.testSeries)}
-                          onClick={() => removeSeriesEnrollment(String(e.testSeries?._id || e.testSeries))}
+                          disabled={enrollSeriesBusy === String(e._id)}
+                          onClick={() => removeSeriesEnrollment(e)}
                           className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40"
                           title="Remove enrollment"
                         >
-                          {enrollSeriesBusy === String(e.testSeries?._id || e.testSeries)
+                          {enrollSeriesBusy === String(e._id)
                             ? <Loader2 size={12} className="animate-spin" />
                             : <Trash2 size={12} />}
                         </button>

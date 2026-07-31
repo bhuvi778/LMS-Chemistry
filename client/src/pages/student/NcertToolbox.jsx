@@ -595,7 +595,7 @@ export default function NcertToolbox() {
                   >
                     <div className="flex items-center gap-2 text-emerald-800">
                       <Award size={18} className="text-emerald-600" />
-                      <h4 className="font-display font-black text-sm uppercase tracking-wide">NCERT Concept Solution</h4>
+                      <h4 className="font-display font-black text-sm uppercase tracking-wide">Solution / Explanation</h4>
                     </div>
                     <div 
                       className="text-slate-700 text-sm leading-relaxed font-medium break-words solution-content"

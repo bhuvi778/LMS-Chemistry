@@ -2,6 +2,23 @@ import asyncHandler from 'express-async-handler';
 import ExamCountdown from '../models/ExamCountdown.js';
 import Enrollment from '../models/Enrollment.js';
 
+const isPowerBatchCourse = (course = {}) => {
+  if (!course) return false;
+  if (course.isPowerCourse === true) return true;
+
+  const hasPowerType = !!(course.powerCourseType && typeof course.powerCourseType === 'string');
+  const dailyPlanCount = Array.isArray(course.dailyPlan) ? course.dailyPlan.length : 0;
+  const hasDailyPlan = dailyPlanCount > 0;
+  const powerDuration = Number(course.powerCourseDuration);
+  const hasPowerDuration = Number.isFinite(powerDuration) && powerDuration > 0;
+  const legacyPowerPlanShape =
+    course?.plans &&
+    course.plans?.pro?.enabled === false &&
+    course.plans?.infinity?.enabled === false;
+
+  return (hasPowerType && hasDailyPlan && hasPowerDuration) || (legacyPowerPlanShape && (hasPowerDuration || hasDailyPlan));
+};
+
 export const getActiveCountdowns = asyncHandler(async (req, res) => {
   if (req.user.role === 'admin') {
     const list = await ExamCountdown.find({ isActive: true }).sort({ examDate: 1 });
@@ -12,14 +29,19 @@ export const getActiveCountdowns = asyncHandler(async (req, res) => {
     student: req.user._id,
     paymentStatus: 'paid',
     planType: { $in: ['batch', 'pro', 'infinity'] }
-  }).populate('course');
+  }).populate('course', 'category categories isPowerCourse plans powerCourseType powerCourseDuration dailyPlan');
 
   if (enrollments.length === 0) {
     return res.json([]);
   }
 
+  const validEnrollments = enrollments.filter((enrollment) => !isPowerBatchCourse(enrollment.course));
+  if (validEnrollments.length === 0) {
+    return res.json([]);
+  }
+
   let categories = [];
-  enrollments.forEach(e => {
+  validEnrollments.forEach(e => {
     if (e.course) {
       if (e.course.category) categories.push(e.course.category);
       if (e.course.categories && Array.isArray(e.course.categories)) {

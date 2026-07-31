@@ -164,9 +164,20 @@ export default function AdminTestSeriesForm() {
   };
 
   const DIFFICULTY_COLORS = {
+    Easy: 'bg-emerald-100 text-emerald-700',
+    Medium: 'bg-amber-100 text-amber-700',
+    Hard: 'bg-red-100 text-red-700',
     basic: 'bg-emerald-100 text-emerald-700',
     intermediate: 'bg-amber-100 text-amber-700',
     advanced: 'bg-red-100 text-red-700',
+  };
+  const DIFFICULTY_LABELS = {
+    Easy: 'Easy (Level 1)',
+    basic: 'Easy (Level 1)',
+    Medium: 'Medium (Level 2)',
+    intermediate: 'Medium (Level 2)',
+    Hard: 'Hard (Level 3)',
+    advanced: 'Hard (Level 3)',
   };
 
   return (
@@ -621,7 +632,7 @@ export default function AdminTestSeriesForm() {
                     <div className="text-xs font-semibold text-slate-700 truncate">{t.title}</div>
                     <div className="flex items-center gap-2 mt-1">
                       <span className={`px-1.5 py-0.5 rounded text-xs capitalize ${DIFFICULTY_COLORS[t.difficulty] || 'bg-slate-100 text-slate-500'}`}>
-                        {t.difficulty}
+                        {DIFFICULTY_LABELS[t.difficulty] || t.difficulty}
                       </span>
                       <span className="flex items-center gap-0.5 text-xs text-slate-400">
                         <Clock size={10} /> {t.durationMins}m

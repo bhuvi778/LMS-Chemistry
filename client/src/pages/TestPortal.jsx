@@ -23,6 +23,7 @@ import {
   Coins,
   XCircle,
   Repeat,
+  Play,
   X,
 } from 'lucide-react';
 import MyMistakes from './student/MyMistakes.jsx';
@@ -34,35 +35,72 @@ const DIFFICULTY_COLORS = {
   advanced: { bg: 'bg-red-100', text: 'text-red-700', dot: 'bg-red-500' },
 };
 
+const DIFFICULTY_LABELS = {
+  basic: 'Easy',
+  intermediate: 'Medium',
+  advanced: 'Hard',
+};
+
+const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
+
+const PRACTICE_PAGE_SIZE = 12;
+
+const getStoredTestSession = (testId, userId) => {
+  try {
+    const raw = localStorage.getItem(testSessionKey(testId, userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.testId || parsed.testId !== testId || parsed.submitted === true) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
 function TestCard({ test, myAttempts = [] }) {
   const { user } = useAuth();
   const [showSyllabus, setShowSyllabus] = useState(false);
-  const dc = DIFFICULTY_COLORS[test.difficulty] || DIFFICULTY_COLORS.intermediate;
+  const dc = DIFFICULTY_COLORS[test.difficulty] || { bg: 'bg-slate-100', text: 'text-slate-600', dot: 'bg-slate-400' };
+  const difficultyLabel = DIFFICULTY_LABELS[test.difficulty] || 'Difficulty not set';
   const testAttempts = myAttempts.filter((a) => a.test?._id === test._id || a.test === test._id);
   const attempt = testAttempts[0];
   const attemptsAllowed = test.attemptsAllowed ?? 0;
   const remainingAttempts = attemptsAllowed > 0 ? Math.max(0, attemptsAllowed - testAttempts.length) : null;
   const canReattemptByLimit = attemptsAllowed === 0 || remainingAttempts > 0;
-  const canAccess = test.isFree || !!user;
+  const canAccess = !!user;
+  const userId = user?._id || user?.id;
+  const resumeSession = test.resumeOnExit === true && userId ? getStoredTestSession(test._id, userId) : null;
+  const resumeHref = `/take-test/${test._id}?resume=1`;
+  const hasCoinReward = Number(test.coinReward || 0) > 0;
 
   const now = new Date();
   const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
   const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
   const isUpcoming = test.testType === 'live_test' && start && now < start;
   const isEnded = test.testType === 'live_test' && end && now > end;
-  const canReattempt = canReattemptByLimit && !isUpcoming && !isEnded;
+  const canReattempt = canReattemptByLimit && !isUpcoming && !isEnded && !resumeSession;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all overflow-hidden group flex flex-col relative">
-      <div className="p-5 flex-1 flex flex-col">
+    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all overflow-hidden group flex min-h-[330px] flex-col relative">
+      <div className="p-5 sm:p-6 flex-1 flex flex-col">
         <div className="flex-1">
           <div className="flex items-start justify-between gap-3 mb-3">
             <div className={`px-2.5 py-1 rounded-full text-xs font-semibold capitalize flex items-center gap-1.5 ${dc.bg} ${dc.text}`}>
               <span className={`w-1.5 h-1.5 rounded-full ${dc.dot}`} />
-              {test.difficulty}
+              {difficultyLabel}
             </div>
-            <div className={`flex items-center gap-1 text-xs font-semibold ${test.isFree ? 'text-emerald-600' : 'text-slate-500'}`}>
-              {test.isFree ? <><Unlock size={12} /> Free</> : <><Lock size={12} /> Enrolled</>}
+            <div className="flex flex-col items-end gap-1">
+              <div className="flex items-center gap-1 text-xs font-semibold text-slate-500">
+                <Lock size={12} /> Enrolled
+              </div>
+              <span className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-black ${
+                hasCoinReward
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-red-200 bg-red-50 text-red-700'
+              }`}>
+                <Coins size={11} className={hasCoinReward ? 'text-emerald-500' : 'text-red-500'} />
+                {hasCoinReward ? `+${test.coinReward} Coins` : '-1 Coin'}
+              </span>
             </div>
           </div>
 
@@ -92,11 +130,10 @@ function TestCard({ test, myAttempts = [] }) {
 
           <div className="flex items-center gap-4 text-xs text-slate-500 mb-4 flex-wrap">
             <span className="flex items-center gap-1"><Clock size={12} /> {test.durationMins} min</span>
-            <span className="flex items-center gap-1"><ClipboardList size={12} /> {test.questions?.length || 0} Qs</span>
+            <span className="flex items-center gap-1"><ClipboardList size={12} /> {test.questionCount ?? (test.questions?.length || 0)} Qs</span>
             {test.totalMarks > 0 && (
               <span className="flex items-center gap-1"><Star size={12} /> {test.totalMarks} marks</span>
             )}
-            <span className="flex items-center gap-1 text-amber-600 font-extrabold bg-amber-50 px-2 py-0.5 rounded border border-amber-150"><Coins size={12} className="text-amber-500 animate-pulse" /> 1 Coin</span>
           </div>
 
           {(test.examTags || []).length > 0 && (
@@ -126,37 +163,53 @@ function TestCard({ test, myAttempts = [] }) {
                 <div className="flex items-center gap-2">
                   <CheckCircle size={14} className="text-emerald-500" />
                   <span className="text-xs text-slate-500">
-                    Score: <strong className="text-slate-700">{attempt.percentage}%</strong>
+                    Latest score: <strong className="text-slate-700">{attempt.percentage}%</strong>
                   </span>
                 </div>
-                {attemptsAllowed > 0 && (
-                  <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
-                    {remainingAttempts} left
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold text-brand-700 bg-brand-50 px-2 py-0.5 rounded-full">
+                    Attempt {attempt.attemptNumber || testAttempts.length}
                   </span>
-                )}
+                  {attemptsAllowed > 0 && (
+                    <span className="text-[10px] font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">
+                      {remainingAttempts} left
+                    </span>
+                  )}
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
+                {resumeSession && (
+                  <Link
+                    to={resumeHref}
+                    title="Resume Test"
+                    className="col-span-2 flex min-h-[38px] min-w-0 items-center justify-center gap-1 rounded-xl bg-emerald-600 px-2 text-[11px] font-bold whitespace-nowrap text-white shadow-sm transition hover:bg-emerald-700"
+                  >
+                    <Play size={12} className="shrink-0" /> Resume Test
+                  </Link>
+                )}
                 <Link
                   to={`/test-result/${attempt._id}`}
-                  className="flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+                  title="View Result"
+                  className={`${resumeSession ? 'col-span-2' : ''} flex min-h-[38px] min-w-0 items-center justify-center gap-1 rounded-xl border border-slate-200 px-2 text-[11px] font-bold text-slate-600 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700`}
                 >
-                  View Result <ChevronRight size={12} />
+                  <span className="truncate">View Result</span> <ChevronRight size={12} className="shrink-0" />
                 </Link>
                 {canReattempt ? (
                   <Link
                     to={canAccess ? `/take-test/${test._id}` : '/login'}
-                    className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-brand-600 text-white text-xs font-semibold hover:bg-brand-700"
+                    title="Retake Test"
+                    className="flex min-h-[38px] min-w-0 items-center justify-center gap-1 rounded-xl bg-brand-600 px-2 text-[11px] font-bold whitespace-nowrap text-white shadow-sm transition hover:bg-brand-700"
                   >
-                    <Repeat size={13} /> Re-attempt
+                    <Repeat size={12} className="shrink-0" /> Retake
                   </Link>
-                ) : (
+                ) : !resumeSession ? (
                   <button
                     disabled
-                    className="flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 text-slate-400 text-xs font-semibold cursor-not-allowed"
+                    className="flex min-h-[38px] min-w-0 items-center justify-center gap-1 rounded-xl bg-slate-100 px-2 text-[11px] font-bold whitespace-nowrap text-slate-400 cursor-not-allowed"
                   >
-                    <Lock size={13} /> Limit Over
+                    <Lock size={12} className="shrink-0" /> Limit Over
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
           ) : isUpcoming ? (
@@ -175,15 +228,17 @@ function TestCard({ test, myAttempts = [] }) {
             </button>
           ) : (
             <Link
-              to={canAccess ? `/take-test/${test._id}` : '/login'}
+              to={canAccess ? (resumeSession ? resumeHref : `/take-test/${test._id}`) : '/login'}
               className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                 canAccess
-                  ? 'bg-brand-600 text-white hover:bg-brand-700 shadow-sm hover:shadow'
+                  ? resumeSession
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm hover:shadow'
+                    : 'bg-brand-600 text-white hover:bg-brand-700 shadow-sm hover:shadow'
                   : 'bg-slate-100 text-slate-500 hover:bg-slate-200'
               }`}
             >
               {canAccess ? (
-                <><Zap size={14} /> Start Test</>
+                resumeSession ? <><Play size={14} /> Resume Test</> : <><Zap size={14} /> Start Test</>
               ) : (
                 <><Lock size={14} /> Login to Start</>
               )}
@@ -288,11 +343,11 @@ export default function TestPortal() {
   const [liveStatus, setLiveStatus] = useState('ongoing'); // ongoing | upcoming | attempted
   const [q, setQ] = useState('');
   const [difficulty, setDifficulty] = useState('');
-  const [freeOnly, setFreeOnly] = useState(false);
   const [seriesCategory, setSeriesCategory] = useState(''); // category filter for series tab
   const [practiceCategory, setPracticeCategory] = useState(''); // category filter for practice tab
   const [practiceSubCategory, setPracticeSubCategory] = useState('');
   const [seriesSubCategory, setSeriesSubCategory] = useState('');
+  const [practicePage, setPracticePage] = useState(1);
 
   useEffect(() => {
     const fetchAll = async () => {
@@ -322,10 +377,9 @@ export default function TestPortal() {
   const filteredTests = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
     const matchCat = !practiceCategory || (t.categories || []).includes(practiceCategory);
     const matchSubCat = !practiceSubCategory || (t.subCategories || []).includes(practiceSubCategory);
-    if (!matchQ || !matchD || !matchF || !matchCat || !matchSubCat) return false;
+    if (!matchQ || !matchD || !matchCat || !matchSubCat) return false;
 
     if (practiceTab === 'quiz') {
       return t.testType === 'quiz';
@@ -358,46 +412,40 @@ export default function TestPortal() {
   const practiceCount = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
     const isPracticeType = ['quiz', 'live_test', 'infinite_practice'].includes(t.testType) ||
       (t.testType === 'previous_paper' && t.displayMode !== 'series_only');
-    return matchQ && matchD && matchF && isPracticeType;
+    return matchQ && matchD && isPracticeType;
   }).length;
 
   const quizCount = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
-    return matchQ && matchD && matchF && t.testType === 'quiz';
+    return matchQ && matchD && t.testType === 'quiz';
   }).length;
 
   const liveCount = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
-    return matchQ && matchD && matchF && t.testType === 'live_test';
+    return matchQ && matchD && t.testType === 'live_test';
   }).length;
 
   const infiniteCount = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
-    return matchQ && matchD && matchF && t.testType === 'infinite_practice';
+    return matchQ && matchD && t.testType === 'infinite_practice';
   }).length;
 
   const pyqCount = tests.filter((t) => {
     const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
     const matchD = !difficulty || t.difficulty === difficulty;
-    const matchF = !freeOnly || t.isFree;
-    return matchQ && matchD && matchF && t.testType === 'previous_paper' && t.displayMode !== 'series_only';
+    return matchQ && matchD && t.testType === 'previous_paper' && t.displayMode !== 'series_only';
   }).length;
 
   const filteredSeries = series.filter((s) => {
     const matchQ = !q || s.title.toLowerCase().includes(q.toLowerCase());
-    const matchF = !freeOnly || s.isFree;
     const matchCat = !seriesCategory || (s.categories || []).includes(seriesCategory);
     const matchSubCat = !seriesSubCategory || (s.subCategories || []).includes(seriesSubCategory);
-    return matchQ && matchF && matchCat && matchSubCat;
+    return matchQ && matchCat && matchSubCat;
   });
 
   // Extract all unique categories from all series
@@ -410,9 +458,8 @@ export default function TestPortal() {
       const count = tests.filter((t) => {
         const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
         const matchD = !difficulty || t.difficulty === difficulty;
-        const matchF = !freeOnly || t.isFree;
         const matchCat = (t.categories || []).includes(cat);
-        if (!matchQ || !matchD || !matchF || !matchCat) return false;
+        if (!matchQ || !matchD || !matchCat) return false;
 
         if (practiceTab === 'quiz') {
           return t.testType === 'quiz';
@@ -446,7 +493,6 @@ export default function TestPortal() {
       const count = series.filter(
         (s) =>
           (!q || s.title.toLowerCase().includes(q.toLowerCase())) &&
-          (!freeOnly || s.isFree) &&
           (s.categories || []).includes(cat)
       ).length;
       return { cat, count };
@@ -455,6 +501,32 @@ export default function TestPortal() {
 
   const attempted = myAttempts.length;
   const passed = myAttempts.filter((a) => a.percentage >= 60).length;
+
+  const paginatedPracticeTests = filteredTests.slice(
+    (practicePage - 1) * PRACTICE_PAGE_SIZE,
+    practicePage * PRACTICE_PAGE_SIZE,
+  );
+  const practiceTotalPages = Math.max(1, Math.ceil(filteredTests.length / PRACTICE_PAGE_SIZE));
+  const canShowPracticePrev = practicePage > 1;
+  const canShowPracticeNext = practicePage < practiceTotalPages;
+
+  const practicePageStart = ((practicePage - 1) * PRACTICE_PAGE_SIZE) + 1;
+  const practicePageEnd = Math.min(practicePage * PRACTICE_PAGE_SIZE, filteredTests.length);
+
+  const goToPracticePage = (page) => {
+    if (page < 1 || page > practiceTotalPages) return;
+    setPracticePage(page);
+  };
+
+  useEffect(() => {
+    setPracticePage(1);
+  }, [tab, practiceTab, q, difficulty, practiceCategory, practiceSubCategory, liveStatus]);
+
+  useEffect(() => {
+    if (practicePage > practiceTotalPages) {
+      setPracticePage(practiceTotalPages);
+    }
+  }, [practicePage, practiceTotalPages]);
 
   return (
     <div className="min-h-screen bg-slate-50">
@@ -507,19 +579,10 @@ export default function TestPortal() {
             onChange={(e) => setDifficulty(e.target.value)}
           >
             <option value="">All Levels</option>
-            <option value="basic">Basic</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="advanced">Advanced</option>
+            <option value="basic">Easy</option>
+            <option value="intermediate">Medium</option>
+            <option value="advanced">Hard</option>
           </select>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={freeOnly}
-              onChange={(e) => setFreeOnly(e.target.checked)}
-              className="w-4 h-4 rounded accent-emerald-500"
-            />
-            <span className="text-sm font-medium text-slate-700">Free Only</span>
-          </label>
         </div>
 
         {/* Tabs */}
@@ -568,7 +631,7 @@ export default function TestPortal() {
             {[
               { id: 'quiz', label: 'Quiz', count: quizCount },
               { id: 'live', label: 'Live', count: liveCount },
-              { id: 'infinite', label: 'Infinite Practice', count: infiniteCount },
+              { id: 'infinite', label: 'Practice Papers', count: infiniteCount },
               { id: 'pyq', label: 'PYQs', count: pyqCount },
             ].map((sub) => (
               <button
@@ -674,8 +737,7 @@ export default function TestPortal() {
               const count = tests.filter((t) => {
                 const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
                 const matchD = !difficulty || t.difficulty === difficulty;
-                const matchF = !freeOnly || t.isFree;
-                if (!matchQ || !matchD || !matchF) return false;
+                if (!matchQ || !matchD) return false;
                 if (t.testType !== 'live_test') return false;
 
                 const attempt = myAttempts.find((a) => a.test?._id === t._id || a.test === t._id);
@@ -707,8 +769,8 @@ export default function TestPortal() {
         )}
 
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-            {[1, 2, 3, 4, 5, 6].map((n) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-5">
+            {[...Array(PRACTICE_PAGE_SIZE)].map((_, n) => (
               <div key={n} className="bg-white rounded-2xl border border-slate-100 h-64 animate-pulse" />
             ))}
           </div>
@@ -723,11 +785,49 @@ export default function TestPortal() {
               <p>No tests available in this section. Check back soon!</p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-              {filteredTests.map((t) => (
-                <TestCard key={t._id} test={t} myAttempts={myAttempts} />
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-5">
+                {paginatedPracticeTests.map((t) => (
+                  <TestCard key={t._id} test={t} myAttempts={myAttempts} />
+                ))}
+              </div>
+              {practiceTotalPages > 1 && (
+                <div className="mt-7 flex flex-col items-center gap-3 sm:flex-row sm:justify-between sm:items-center">
+                  <p className="text-xs text-slate-500 font-semibold">
+                    Showing {practicePageStart}-{practicePageEnd} of {filteredTests.length}
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => goToPracticePage(practicePage - 1)}
+                      disabled={!canShowPracticePrev}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                        canShowPracticePrev
+                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          : 'bg-slate-100 border-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      Previous
+                    </button>
+                    <span className="text-xs text-slate-500 px-2">
+                      {practicePage} / {practiceTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => goToPracticePage(practicePage + 1)}
+                      disabled={!canShowPracticeNext}
+                      className={`px-3 py-2 rounded-xl border text-xs font-bold transition ${
+                        canShowPracticeNext
+                          ? 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                          : 'bg-slate-100 border-slate-100 text-slate-400 cursor-not-allowed'
+                      }`}
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
           )
         ) : (
           <>

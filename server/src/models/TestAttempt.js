@@ -26,6 +26,7 @@ const testAttemptSchema = new mongoose.Schema(
     timeTakenSecs: { type: Number, default: 0 },
     percentage: { type: Number, default: 0 },
     rank: { type: Number, default: null }, // computed asynchronously
+    attemptNumber: { type: Number, default: 1 },
     submittedAt: { type: Date, default: Date.now },
   },
   { timestamps: true }
@@ -33,5 +34,6 @@ const testAttemptSchema = new mongoose.Schema(
 
 // Compound index: one attempt per user per test per context
 testAttemptSchema.index({ user: 1, test: 1, course: 1 });
+testAttemptSchema.index({ user: 1, test: 1, submittedAt: 1 });
 
 export default mongoose.model('TestAttempt', testAttemptSchema);

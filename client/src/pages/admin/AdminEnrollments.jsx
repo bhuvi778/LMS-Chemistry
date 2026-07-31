@@ -31,7 +31,7 @@ export default function AdminEnrollments() {
   const [list, setList] = useState([]);
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
-  const [courseFilter, setCourseFilter] = useState('ALL');
+  const [productFilter, setProductFilter] = useState('ALL');
   const [planFilter, setPlanFilter] = useState('ALL');
   const [validityFilter, setValidityFilter] = useState('ALL');
   const [view, setView] = useState('grid'); // 'grid' | 'table'
@@ -55,24 +55,16 @@ export default function AdminEnrollments() {
     }
   }, [extendingEnroll]);
 
-  const uniqueCourses = useMemo(() => {
-    const map = new Map();
-    list.forEach((e) => {
-      if (e.course) {
-        map.set(e.course._id || e.course.title, e.course.title);
-      }
-    });
-    return Array.from(map.entries())
-      .map(([id, title]) => ({ id, title }))
-      .sort((a, b) => a.title.localeCompare(b.title));
-  }, [list]);
-
   const filtered = useMemo(() => {
     let result = list;
-    if (statusFilter !== 'ALL') result = result.filter((e) => e.paymentStatus === statusFilter);
-    if (courseFilter !== 'ALL') {
-      result = result.filter((e) => e.course?._id === courseFilter || e.course?.title === courseFilter);
+    if (productFilter !== 'ALL') {
+      result = result.filter((e) => {
+        if (productFilter === 'TEST_SERIES') return e.type === 'test_series';
+        if (productFilter === 'POWER_BATCH') return e.type === 'course' && e.course?.isPowerCourse === true;
+        return e.type === 'course' && e.course?.isPowerCourse !== true;
+      });
     }
+    if (statusFilter !== 'ALL') result = result.filter((e) => e.paymentStatus === statusFilter);
     if (planFilter !== 'ALL') result = result.filter((e) => e.planType === planFilter);
     if (validityFilter !== 'ALL') {
       const now = new Date();
@@ -94,9 +86,9 @@ export default function AdminEnrollments() {
       );
     }
     return result;
-  }, [list, q, statusFilter, courseFilter, planFilter, validityFilter]);
+  }, [list, q, productFilter, statusFilter, planFilter, validityFilter]);
 
-  useEffect(() => setPage(1), [q, statusFilter, courseFilter, planFilter, validityFilter, view]);
+  useEffect(() => setPage(1), [q, productFilter, statusFilter, planFilter, validityFilter, view]);
   const paged = usePaged(filtered, page, PAGE_SIZE);
 
   const totalRevenue = filtered.reduce((s, e) => s + (e.pricePaid || 0), 0);
@@ -124,7 +116,7 @@ export default function AdminEnrollments() {
 
   return (
     <div>
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-6">
+      <div className="mb-6">
         <div>
           <h1 className="font-display text-3xl font-extrabold flex items-center gap-2">
             <BookOpen className="text-brand-600" /> Enrollments
@@ -134,24 +126,26 @@ export default function AdminEnrollments() {
             <b className="text-emerald-700">₹{totalRevenue.toLocaleString()}</b>
           </p>
         </div>
-        <div className="flex gap-2 flex-wrap items-center">
-          {/* Course Filter */}
+        <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3 items-center">
+          {/* Product Type Filter */}
           <select
-            value={courseFilter}
-            onChange={(e) => setCourseFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[140px] max-w-[180px]"
+            value={productFilter}
+            onChange={(e) => {
+              setProductFilter(e.target.value);
+            }}
+            className="input !py-2 text-sm w-full"
           >
-            <option value="ALL">All Courses</option>
-            {uniqueCourses.map((c) => (
-              <option key={c.id} value={c.id}>{c.title}</option>
-            ))}
+            <option value="ALL">All Products</option>
+            <option value="COURSE">Courses</option>
+            <option value="POWER_BATCH">Power Batch</option>
+            <option value="TEST_SERIES">Test Series</option>
           </select>
 
           {/* Plan Level Filter */}
           <select
             value={planFilter}
             onChange={(e) => setPlanFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[120px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Plans</option>
             <option value="batch">Starter Plan</option>
@@ -163,7 +157,7 @@ export default function AdminEnrollments() {
           <select
             value={validityFilter}
             onChange={(e) => setValidityFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[130px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Validity</option>
             <option value="ACTIVE">Active Plan</option>
@@ -174,7 +168,7 @@ export default function AdminEnrollments() {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="input !py-2 text-sm min-w-[120px]"
+            className="input !py-2 text-sm w-full"
           >
             <option value="ALL">All Status</option>
             <option value="paid">Paid</option>
@@ -183,7 +177,7 @@ export default function AdminEnrollments() {
           </select>
 
           {/* Search Input */}
-          <div className="relative md:w-64">
+          <div className="relative w-full">
             <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
               value={q}
@@ -192,7 +186,7 @@ export default function AdminEnrollments() {
               className="input pl-9 !py-2 text-sm w-full"
             />
           </div>
-          <div className="inline-flex rounded-xl border border-slate-200 overflow-hidden">
+          <div className="inline-flex w-fit rounded-xl border border-slate-200 overflow-hidden">
             <button
               onClick={() => setView('grid')}
               title="Card view"

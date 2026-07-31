@@ -19,7 +19,8 @@ export default function StudentExamCounter() {
       .then(([enrollData, countdownData]) => {
         const paidEnrolls = (enrollData || []).filter(e => e.paymentStatus === 'paid' && ['batch', 'pro', 'infinity'].includes(e.planType));
         setEnrollments(enrollData || []);
-        setHasPlan(paidEnrolls.length > 0);
+        const activeCourseEnrollments = paidEnrolls.filter((enrollment) => !enrollment.course?.isPowerCourse);
+        setHasPlan(activeCourseEnrollments.length > 0);
         setCountdowns(countdownData || []);
       })
       .catch(() => {})

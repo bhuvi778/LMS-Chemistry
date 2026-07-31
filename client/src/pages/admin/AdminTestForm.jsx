@@ -4,6 +4,11 @@ import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 import SunEditor from 'suneditor-react';
 import 'suneditor/dist/css/suneditor.min.css';
+import 'mathlive';
+import 'mathlive/static.css';
+import katex from 'katex';
+import 'katex/contrib/mhchem';
+import 'katex/dist/katex.min.css';
 import {
   ArrowLeft,
   Plus,
@@ -17,6 +22,8 @@ import {
   X,
   CheckCircle,
   FileText,
+  Sigma,
+  Atom,
 } from 'lucide-react';
 
 const RICH_TEXT_OPTS = {
@@ -30,6 +37,229 @@ const RICH_TEXT_OPTS = {
     ['image'],
   ],
 };
+
+function EditorDontBox({ items }) {
+  return (
+    <div className="mb-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold leading-relaxed text-amber-800">
+      <div className="mb-1 flex items-center gap-1.5 font-black uppercase tracking-wide">
+        <X size={12} /> Don't
+      </div>
+      <div>{items}</div>
+    </div>
+  );
+}
+
+const MATH_PRESETS = [
+  { label: 'Fraction', value: String.raw`\frac{a}{b}` },
+  { label: 'Square root', value: String.raw`\sqrt{x}` },
+  { label: 'Quadratic', value: String.raw`x=\frac{-b\pm\sqrt{b^2-4ac}}{2a}` },
+  { label: 'Integral', value: String.raw`\int_{0}^{\infty} f(x)\,dx` },
+  { label: 'Summation', value: String.raw`\sum_{i=1}^{n} i` },
+  { label: 'Matrix', value: String.raw`\begin{pmatrix}a&b\\c&d\end{pmatrix}` },
+];
+
+const CHEMISTRY_PRESETS = [
+  { label: 'Water', value: String.raw`\ce{H2O}` },
+  { label: 'Sulfuric acid', value: String.raw`\ce{H2SO4}` },
+  { label: 'Reaction', value: String.raw`\ce{2H2 + O2 -> 2H2O}` },
+  { label: 'Ionic', value: String.raw`\ce{Ca^2+ + 2OH^- -> Ca(OH)2}` },
+  { label: 'Equilibrium', value: String.raw`\ce{N2 + 3H2 <=> 2NH3}` },
+  { label: 'Precipitate', value: String.raw`\ce{Ag+ + Cl- -> AgCl v}` },
+];
+
+const escapeAttribute = (value) => String(value)
+  .replace(/&/g, '&amp;')
+  .replace(/"/g, '&quot;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;');
+
+const renderFormulaHtml = (latex, displayMode = false) => {
+  const source = String(latex || '').trim();
+  if (!source) return '';
+  const markup = katex.renderToString(source, {
+    displayMode,
+    throwOnError: false,
+    output: 'htmlAndMathml',
+    trust: false,
+  });
+  const tag = displayMode ? 'div' : 'span';
+  const className = displayMode
+    ? 'test-bank-formula test-bank-formula--display'
+    : 'test-bank-formula';
+  return `<${tag} class="${className}" data-latex="${escapeAttribute(source)}" contenteditable="false">${markup}</${tag}>${displayMode ? '' : '&nbsp;'}`;
+};
+
+function FormulaButton({ onClick, compact = false }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 text-indigo-700 font-bold transition hover:border-indigo-300 hover:bg-indigo-100 ${compact ? 'px-2 py-1 text-[10px]' : 'px-2.5 py-1.5 text-[11px]'}`}
+      title="Insert mathematics or chemistry formula"
+    >
+      <Sigma size={compact ? 12 : 14} />
+      <span>{compact ? 'Formula' : 'Formula / Chemistry'}</span>
+    </button>
+  );
+}
+
+function FormulaDialog({ onClose, onInsert }) {
+  const [mode, setMode] = useState('math');
+  const [latex, setLatex] = useState(String.raw`\frac{a}{b}`);
+  const [displayMode, setDisplayMode] = useState(false);
+  const mathfieldRef = useRef(null);
+  const presets = mode === 'math' ? MATH_PRESETS : CHEMISTRY_PRESETS;
+
+  useEffect(() => {
+    const mathfield = mathfieldRef.current;
+    if (!mathfield || mode !== 'math') return;
+    mathfield.smartMode = true;
+    mathfield.mathVirtualKeyboardPolicy = 'manual';
+    if (mathfield.value !== latex) {
+      if (typeof mathfield.setValue === 'function') {
+        mathfield.setValue(latex, { silenceNotifications: true });
+      } else {
+        mathfield.value = latex;
+      }
+    }
+  }, [latex, mode]);
+
+  const chooseMode = (nextMode) => {
+    setMode(nextMode);
+    setLatex(nextMode === 'chemistry' ? CHEMISTRY_PRESETS[0].value : MATH_PRESETS[0].value);
+  };
+
+  const handleInsert = () => {
+    if (!latex.trim()) return;
+    onInsert(renderFormulaHtml(latex, displayMode));
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
+      <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-slate-50 px-5 py-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-black text-slate-800">
+              <Sigma size={18} className="text-indigo-600" />
+              Insert formula
+            </div>
+            <p className="mt-1 text-xs font-medium text-slate-500">
+              MathLive input ke through formula likhein; chemistry ke liye mhchem notation use hoti hai.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-white hover:text-slate-700"
+            aria-label="Close formula dialog"
+          >
+            <X size={17} />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => chooseMode('math')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${mode === 'math' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            >
+              <Sigma size={14} /> Mathematics
+            </button>
+            <button
+              type="button"
+              onClick={() => chooseMode('chemistry')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-black transition ${mode === 'chemistry' ? 'bg-emerald-600 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+            >
+              <Atom size={14} /> Chemistry
+            </button>
+            <label className="ml-auto inline-flex items-center gap-2 text-xs font-bold text-slate-600">
+              <input
+                type="checkbox"
+                checked={displayMode}
+                onChange={(event) => setDisplayMode(event.target.checked)}
+                className="h-4 w-4 rounded accent-indigo-600"
+              />
+              Block formula
+            </label>
+          </div>
+
+          {mode === 'math' ? (
+            <math-field
+              ref={mathfieldRef}
+              onInput={(event) => setLatex(event.target.value || '')}
+              className="block min-h-[72px] w-full rounded-xl border border-indigo-200 bg-indigo-50/40 px-4 py-3 text-xl focus-within:border-indigo-500"
+              aria-label="Mathematics formula input"
+            >
+              {latex}
+            </math-field>
+          ) : (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-3">
+              <label className="mb-1.5 block text-[10px] font-black uppercase tracking-wide text-emerald-800">
+                mhchem / KaTeX source
+              </label>
+              <textarea
+                value={latex}
+                onChange={(event) => setLatex(event.target.value)}
+                rows={3}
+                spellCheck="false"
+                className="w-full resize-none rounded-lg border border-emerald-200 bg-white px-3 py-2 font-mono text-sm text-slate-700 outline-none focus:border-emerald-500"
+                placeholder={String.raw`\ce{2H2 + O2 -> 2H2O}`}
+              />
+              <p className="mt-2 text-[11px] font-semibold text-emerald-800">
+                Example: <code>\ce&#123;H2SO4&#125;</code>, <code>\ce&#123;A + B -&gt; C&#125;</code>
+              </p>
+            </div>
+          )}
+
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-wide text-slate-500">
+              {mode === 'math' ? 'Math shortcuts' : 'Chemistry shortcuts'}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {presets.map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setLatex(preset.value)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+            <div className="mb-2 text-[10px] font-black uppercase tracking-wide text-slate-500">Preview</div>
+            <div
+              className="min-h-10 overflow-x-auto rounded-lg bg-white px-3 py-3 text-center"
+              dangerouslySetInnerHTML={{ __html: renderFormulaHtml(latex, displayMode) }}
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-black text-slate-600 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleInsert}
+              disabled={!latex.trim()}
+              className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-black text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              <Sigma size={14} /> Insert Formula
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 const blankQ = () => ({
   _tempId: Math.random().toString(36).slice(2),
@@ -51,10 +281,37 @@ const blankQ = () => ({
   topic: '',
 });
 
+const PRACTICE_PAPER_QUESTION_LIMIT = 5;
+
 function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
   const [open, setOpen] = useState(!q._id);
+  const [formulaTarget, setFormulaTarget] = useState(null);
+  const editorInstances = useRef({});
   const stateRef = useRef({ q, idx, onChange });
   stateRef.current = { q, idx, onChange };
+
+  const openFormulaDialog = (editorKey) => {
+    const editor = editorInstances.current[editorKey];
+    if (!editor) {
+      toast.error('Editor ready hone ka wait karein');
+      return;
+    }
+    editor.save();
+    setFormulaTarget(editorKey);
+  };
+
+  const insertFormula = (html) => {
+    const editor = editorInstances.current[formulaTarget];
+    if (editor) {
+      editor.insertHTML(html, true, false);
+      editor.focus();
+    }
+    setFormulaTarget(null);
+  };
+
+  const registerEditor = (editorKey, editor) => {
+    if (editor) editorInstances.current[editorKey] = editor;
+  };
 
   // Strip HTML tags for title preview
   const plainText = q.question ? q.question.replace(/<[^>]*>/g, '').slice(0, 60) : '';
@@ -140,11 +397,16 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
 
           {/* Question Text - Rich Editor */}
           <div>
-            <label className="text-xs font-semibold text-slate-500 mb-1 block font-bold">QUESTION TEXT</label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold font-bold text-slate-500">QUESTION TEXT</label>
+              <FormulaButton onClick={() => openFormulaDialog('question')} />
+            </div>
+            <EditorDontBox items="Question mein answer hint, option number, ya unnecessary formatting paste mat karein. Clean formula/HTML rakhein so mobile par text break na ho." />
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <SunEditor
                 key={`q-${q._tempId || q._id}`}
                 defaultValue={q.question || ''}
+                getSunEditorInstance={(editor) => registerEditor('question', editor)}
                 onChange={(c) => {
                   const { idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                   currentOnChange(currentIdx, 'question', c);
@@ -157,11 +419,14 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
           {/* Options - Rich Editor per option */}
           {(q.type || 'mcq') !== 'numerical' ? (
             <div>
-              <label className="text-xs font-semibold text-slate-500 mb-2 block font-bold">
-                {q.type === 'msq'
-                  ? 'OPTIONS — select all correct options (checkboxes)'
-                  : 'OPTIONS — select the correct option (radio)'}
-              </label>
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold font-bold text-slate-500">
+                  {q.type === 'msq'
+                    ? 'OPTIONS — select all correct options (checkboxes)'
+                    : 'OPTIONS — select the correct option (radio)'}
+                </label>
+              </div>
+              <EditorDontBox items="Options mein A/B/C/D prefix, duplicate answers, blank first 4 options, ya explanation text mat daalein. Sirf option content rakhein." />
               <div className="space-y-3">
                 {q.options.map((opt, oi) => {
                   const isMsq = q.type === 'msq';
@@ -203,10 +468,12 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
                       <div className="flex-1 border border-slate-200 rounded-lg overflow-hidden">
                         <div className="flex items-center justify-between px-3 py-1.5 bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold text-slate-500 uppercase tracking-wider select-none">
                           <span>Option {String.fromCharCode(65 + oi)} {oi === 4 ? <span className="text-amber-600 font-bold normal-case ml-1 text-[9px] bg-amber-50 px-1.5 py-0.5 rounded-md border border-amber-200/60">(Optional)</span> : ''}</span>
+                          <FormulaButton compact onClick={() => openFormulaDialog(`option-${oi}`)} />
                         </div>
                         <SunEditor
                           key={`opt-${q._tempId || q._id}-${oi}`}
                           defaultValue={opt.text || ''}
+                          getSunEditorInstance={(editor) => registerEditor(`option-${oi}`, editor)}
                           onChange={(c) => {
                             const { q: currentQ, idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                             const opts = [...currentQ.options];
@@ -322,11 +589,16 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
 
           {/* Explanation - Rich Editor */}
           <div>
-            <label className="text-xs font-semibold text-slate-500 mb-1 block font-bold">EXPLANATION (optional)</label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="text-xs font-semibold font-bold text-slate-500">EXPLANATION (optional)</label>
+              <FormulaButton onClick={() => openFormulaDialog('explanation')} />
+            </div>
+            <EditorDontBox items="Explanation mein correct option repeat karke stop mat karein. Short reason, formula step, and common trap mention karein." />
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <SunEditor
                 key={`exp-${q._tempId || q._id}`}
                 defaultValue={q.explanation || ''}
+                getSunEditorInstance={(editor) => registerEditor('explanation', editor)}
                 onChange={(c) => {
                   const { idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                   currentOnChange(currentIdx, 'explanation', c);
@@ -336,6 +608,12 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
             </div>
           </div>
         </div>
+      )}
+      {formulaTarget && (
+        <FormulaDialog
+          onClose={() => setFormulaTarget(null)}
+          onInsert={insertFormula}
+        />
       )}
     </div>
   );
@@ -365,10 +643,10 @@ export default function AdminTestForm() {
     syllabus: '',
     subject: 'Chemistry',
     topics: [],
-    difficulty: 'intermediate',
+    difficulty: '',
     durationMins: 60,
     passMarks: 0,
-    isFree: false,
+    order: 0,
     isActive: true,
     isPublished: true,
     testType: 'test_series',
@@ -381,6 +659,7 @@ export default function AdminTestForm() {
     maxQuestionsToAttempt: 0,
     shuffleQuestions: false,
     shuffleOptions: false,
+    resumeOnExit: false,
     pdfUrl: '',
     pdfLabel: 'Question Paper',
     solutionPdfUrl: '',
@@ -431,14 +710,18 @@ export default function AdminTestForm() {
             questions,
             isActive: data.isActive !== false,
             testType: data.testType || 'test_series',
+            difficulty: data.difficulty || '',
             categories: data.categories || [],
             subCategories: data.subCategories || [],
             attemptsAllowed: data.attemptsAllowed ?? 0,
             maxQuestionsToAttempt: data.maxQuestionsToAttempt ?? 0,
             shuffleQuestions: data.shuffleQuestions || false,
             shuffleOptions: data.shuffleOptions || false,
+            resumeOnExit: data.resumeOnExit === true,
             videoSolutionUrl: data.videoSolutionUrl || '',
-            isDailyTest: data.isDailyTest || false,
+            isDailyTest: data.isDailyTest === true,
+            isFree: false,
+            order: Number(data.order) || 0,
             liveStartDate: data.liveStartDate ? formatDateTimeLocal(data.liveStartDate) : '',
             liveEndDate: data.liveEndDate ? formatDateTimeLocal(data.liveEndDate) : '',
             sections: data.sections || [],
@@ -485,7 +768,13 @@ export default function AdminTestForm() {
   };
 
   const addQuestion = () =>
-    setForm((f) => ({ ...f, questions: [...f.questions, blankQ()] }));
+    setForm((f) => {
+      if (f.testType === 'infinite_practice' && f.questions.length >= PRACTICE_PAPER_QUESTION_LIMIT) {
+        toast.error('Practice Papers mein maximum 5 questions allowed hain');
+        return f;
+      }
+      return { ...f, questions: [...f.questions, blankQ()] };
+    });
 
   const removeQ = (idx) =>
     setForm((f) => ({ ...f, questions: f.questions.filter((_, i) => i !== idx) }));
@@ -627,6 +916,13 @@ export default function AdminTestForm() {
             options: finalOptions
           };
         }),
+        // Test Bank is paid-only; keep the legacy field false for existing records.
+        isFree: false,
+        difficulty: form.difficulty || '',
+        order: Number(form.order) || 0,
+        // Keep the optional first-attempt reward. Answer reveal remains restricted
+        // to testType === 'daily_target' in the student test runner.
+        isDailyTest: form.isDailyTest === true,
         liveStartDate: form.testType === 'live_test' && form.liveStartDate ? new Date(form.liveStartDate) : null,
         liveEndDate: form.testType === 'live_test' && form.liveEndDate ? new Date(form.liveEndDate) : null,
       };
@@ -689,17 +985,18 @@ export default function AdminTestForm() {
             />
           </div>
           <div>
-            <label className="text-xs font-semibold text-slate-500 mb-1 block">DIFFICULTY</label>
-            <select
-              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
-              value={form.difficulty}
-              onChange={(e) => set('difficulty', e.target.value)}
-            >
-              <option value="basic">Basic</option>
-              <option value="intermediate">Intermediate</option>
-              <option value="advanced">Advanced</option>
-            </select>
-          </div>
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">DIFFICULTY <span className="font-normal text-slate-400">(optional)</span></label>
+              <select
+                className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
+                value={form.difficulty}
+                onChange={(e) => set('difficulty', e.target.value)}
+              >
+                <option value="">Not specified</option>
+                <option value="basic">Easy (Level 1)</option>
+                <option value="intermediate">Medium (Level 2)</option>
+                <option value="advanced">Hard (Level 3)</option>
+              </select>
+            </div>
           <div>
             <label className="text-xs font-semibold text-slate-500 mb-1 block">DURATION (minutes)</label>
             <input
@@ -719,6 +1016,19 @@ export default function AdminTestForm() {
               value={form.passMarks}
               onChange={(e) => set('passMarks', Number(e.target.value))}
             />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">PRIORITY LEVEL</label>
+            <input
+              type="number"
+              min={0}
+              step={1}
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
+              value={form.order ?? 0}
+              onChange={(e) => set('order', Number(e.target.value))}
+              placeholder="0 = highest priority"
+            />
+            <p className="mt-1 text-[11px] text-slate-400">Lower number appears earlier to students.</p>
           </div>
           <div className="col-span-2">
             <label className="text-xs font-semibold text-slate-500 mb-1 block">DESCRIPTION</label>
@@ -760,12 +1070,20 @@ export default function AdminTestForm() {
                 { value: 'previous_paper', label: 'Previous Paper' },
                 { value: 'quiz', label: 'Quiz' },
                 { value: 'live_test', label: 'Live Test' },
-                { value: 'infinite_practice', label: 'Infinite Practice' },
+                { value: 'infinite_practice', label: 'Practice Papers' },
               ].map(({ value, label }) => (
                 <button
                   key={value}
                   type="button"
-                  onClick={() => set('testType', value)}
+                  onClick={() => {
+                    setForm((prev) => ({
+                      ...prev,
+                      testType: value,
+                      questions: value === 'infinite_practice'
+                        ? prev.questions.slice(0, PRACTICE_PAPER_QUESTION_LIMIT)
+                        : prev.questions,
+                    }));
+                  }}
                   className={`px-4 py-1.5 rounded-lg text-sm font-medium border transition ${
                     form.testType === value
                       ? 'bg-brand-600 text-white border-brand-600'
@@ -961,17 +1279,8 @@ export default function AdminTestForm() {
           </div>
         </div>
 
-        {/* Access settings */}
+        {/* Publishing settings */}
         <div className="flex flex-wrap gap-6">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={form.isFree}
-              onChange={(e) => set('isFree', e.target.checked)}
-              className="w-4 h-4 rounded accent-emerald-500"
-            />
-            <span className="text-sm font-medium text-slate-700">Free Access (no login needed)</span>
-          </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
@@ -984,11 +1293,11 @@ export default function AdminTestForm() {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
-              checked={form.isDailyTest || false}
+              checked={form.isDailyTest === true}
               onChange={(e) => set('isDailyTest', e.target.checked)}
               className="w-4 h-4 rounded accent-yellow-500"
             />
-            <span className="text-sm font-medium text-slate-700">Daily Test (+2 Coins)</span>
+            <span className="text-sm font-medium text-slate-700">Earn 2 Ace Coins (first attempt)</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -1035,6 +1344,15 @@ export default function AdminTestForm() {
               className="w-4 h-4 rounded accent-brand-500"
             />
             <span className="text-sm font-medium text-slate-700">Shuffle Options</span>
+          </label>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.resumeOnExit === true}
+              onChange={(e) => set('resumeOnExit', e.target.checked)}
+              className="w-4 h-4 rounded accent-emerald-500"
+            />
+            <span className="text-sm font-medium text-slate-700">Resume test after exit</span>
           </label>
         </div>
       </div>
@@ -1211,7 +1529,8 @@ export default function AdminTestForm() {
           <button
             type="button"
             onClick={addQuestion}
-            className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-xl text-sm font-semibold hover:bg-brand-700"
+            disabled={form.testType === 'infinite_practice' && form.questions.length >= PRACTICE_PAPER_QUESTION_LIMIT}
+            className="flex items-center gap-2 px-4 py-2 bg-brand-600 text-white rounded-xl text-sm font-semibold hover:bg-brand-700 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
           >
             <Plus size={15} /> Add Question
           </button>
@@ -1242,7 +1561,8 @@ export default function AdminTestForm() {
           <button
             type="button"
             onClick={addQuestion}
-            className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-slate-200 rounded-xl text-sm text-slate-500 hover:border-brand-300 hover:text-brand-600"
+            disabled={form.testType === 'infinite_practice' && form.questions.length >= PRACTICE_PAPER_QUESTION_LIMIT}
+            className="w-full flex items-center justify-center gap-2 py-3 border-2 border-dashed border-slate-200 rounded-xl text-sm text-slate-500 hover:border-brand-300 hover:text-brand-600 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-400"
           >
             <Plus size={15} /> Add Another Question
           </button>

@@ -2176,9 +2176,20 @@ function AssignTestsTab({ courseId }) {
   );
 
   const DIFF_COLORS = {
+    Easy: 'bg-emerald-100 text-emerald-700',
+    Medium: 'bg-amber-100 text-amber-700',
+    Hard: 'bg-rose-100 text-rose-700',
     basic: 'bg-emerald-100 text-emerald-700',
     intermediate: 'bg-amber-100 text-amber-700',
     advanced: 'bg-rose-100 text-rose-700',
+  };
+  const DIFFICULTY_LABELS = {
+    Easy: 'Easy (Level 1)',
+    basic: 'Easy (Level 1)',
+    Medium: 'Medium (Level 2)',
+    intermediate: 'Medium (Level 2)',
+    Hard: 'Hard (Level 3)',
+    advanced: 'Hard (Level 3)',
   };
 
   if (loading) {
@@ -2324,7 +2335,7 @@ function AssignTestsTab({ courseId }) {
                     {t.title}
                     {t.difficulty && (
                       <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${DIFF_COLORS[t.difficulty] || 'bg-slate-100 text-slate-600'}`}>
-                        {t.difficulty}
+                        {DIFFICULTY_LABELS[t.difficulty] || t.difficulty}
                       </span>
                     )}
                     {t.isFree && <span className="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full font-medium">Free</span>}
@@ -2713,38 +2724,37 @@ export default function AdminCourseContent() {
   const { id: courseId } = useParams();
   const [searchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
+  const requestedContentTab = requestedTab === 'yt-lectures' ? null : requestedTab;
   const [course, setCourse] = useState(null);
   const [courseName, setCourseName] = useState('');
-  const [tab, setTab] = useState(requestedTab || 'subjects');
+  const [tab, setTab] = useState(requestedContentTab || 'subjects');
 
   useEffect(() => {
     api.get(`/courses/${courseId}`).then((r) => {
       setCourse(r.data);
       setCourseName(r.data.title);
       if (r.data.isPowerCourse) {
-        setTab(requestedTab || 'daily-plan');
-      } else if (requestedTab) {
-        setTab(requestedTab);
+        setTab(requestedContentTab || 'daily-plan');
+      } else if (requestedContentTab) {
+        setTab(requestedContentTab);
       }
     }).catch(() => {});
-  }, [courseId, requestedTab]);
+  }, [courseId, requestedContentTab]);
 
   const tabs = course?.isPowerCourse
-    ? [
-        { k: 'daily-plan', l: 'Daily Plan', icon: Calendar },
-        { k: 'live', l: 'Live Classes', icon: Video },
-        { k: 'yt-lectures', l: 'YT Lectures', icon: Youtube },
-        { k: 'announcements', l: 'Announcements', icon: Bell },
-      ]
+	    ? [
+	        { k: 'daily-plan', l: 'Daily Plan', icon: Calendar },
+	        { k: 'live', l: 'Live Classes', icon: Video },
+	        { k: 'announcements', l: 'Announcements', icon: Bell },
+	      ]
     : [
         { k: 'subjects', l: 'Subjects & Chapters', icon: Layers },
         { k: 'lessons', l: 'Video Classes', icon: PlayCircle },
-        { k: 'pdfs', l: 'PDF / Notes', icon: FileText },
-        { k: 'assign-tests', l: 'Test Bank', icon: ListChecks },
-        { k: 'live', l: 'Live Classes', icon: Video },
-        { k: 'yt-lectures', l: 'YT Lectures', icon: Youtube },
-        { k: 'announcements', l: 'Announcements', icon: Bell },
-      ];
+	        { k: 'pdfs', l: 'PDF / Notes', icon: FileText },
+	        { k: 'assign-tests', l: 'Test Bank', icon: ListChecks },
+	        { k: 'live', l: 'Live Classes', icon: Video },
+	        { k: 'announcements', l: 'Announcements', icon: Bell },
+	      ];
 
   return (
     <div>
@@ -2783,7 +2793,6 @@ export default function AdminCourseContent() {
       {tab === 'pdfs' && <PdfsTab courseId={courseId} />}
       {tab === 'assign-tests' && <AssignTestsTab courseId={courseId} />}
       {tab === 'live' && <LiveClassesTab courseId={courseId} />}
-      {tab === 'yt-lectures' && <YtLecturesTab courseId={courseId} />}
       {tab === 'announcements' && <AnnouncementsTab courseId={courseId} />}
     </div>
   );

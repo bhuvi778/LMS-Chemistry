@@ -148,7 +148,10 @@ export default function RevisionQueue() {
                               </div>
                             )}
                           </div>
-                          <span className="flex-1">{opt.text}</span>
+                        <span
+                          className="flex-1"
+                          dangerouslySetInnerHTML={{ __html: typeof opt === 'string' ? opt : opt.text || '' }}
+                        />
                         </div>
                       );
                     })}
@@ -177,7 +180,10 @@ export default function RevisionQueue() {
                               </div>
                             )}
                           </div>
-                          <span className="flex-1">{opt.text}</span>
+                        <span
+                          className="flex-1"
+                          dangerouslySetInnerHTML={{ __html: typeof opt === 'string' ? opt : opt.text || '' }}
+                        />
                         </div>
                       );
                     })}

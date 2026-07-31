@@ -19,7 +19,9 @@ import {
   addTestSeriesReview,
   submitAttempt,
   myAttempts,
+  getDailyPracticeProgress,
   getAttemptResult,
+  downloadAttemptReportCard,
   getCourseTests,
   saveQuestion,
   unsaveQuestion,
@@ -51,6 +53,8 @@ router.get('/course/:courseId', softAuth, getCourseTests);
 router.post('/attempts', protect, submitAttempt);
 router.post('/tests/:id/spend-coin', protect, spendCoinForTest);
 router.get('/attempts/me', protect, myAttempts);
+router.get('/attempts/daily-progress', protect, getDailyPracticeProgress);
+router.get('/attempts/:id/report-card', protect, downloadAttemptReportCard);
 router.get('/attempts/:id', protect, getAttemptResult);
 // Saved questions
 router.post('/saved-questions', protect, saveQuestion);

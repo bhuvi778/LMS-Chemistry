@@ -7,14 +7,65 @@ import TestSeries from '../models/TestSeries.js';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE_TIME_LOCAL_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/;
+const DEFAULT_DURATION_MINS = 5;
+const DAILY_START_HOUR = 6;
+const DAILY_END_HOUR = 5;
+const DAILY_END_MINUTE = 59;
+const DAILY_END_SECOND = 59;
+const DAILY_END_MILLISECOND = 999;
 
-const getIstParts = (value = new Date()) => {
+const getIstDateTimeParts = (value = new Date()) => {
   const shifted = new Date(new Date(value).getTime() + IST_OFFSET_MS);
   return {
     year: shifted.getUTCFullYear(),
-    month: shifted.getUTCMonth(),
+    month: shifted.getUTCMonth() + 1,
     date: shifted.getUTCDate(),
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+    second: shifted.getUTCSeconds(),
+    millisecond: shifted.getUTCMilliseconds(),
   };
+};
+
+const getIstParts = (value = new Date()) => {
+  const { year, month, date } = getIstDateTimeParts(value);
+  return { year, month: month - 1, date };
+};
+
+const makeIstDate = (year, month, date, hour, minute, second = 0, millisecond = 0) => (
+  new Date(
+    `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`
+      + `T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:${String(second).padStart(2, '0')}`
+      + `.${String(millisecond).padStart(3, '0')}+05:30`
+  )
+);
+
+const addIstCalendarDays = (value, days) => {
+  const { year, month, date } = getIstDateTimeParts(value);
+  const shifted = new Date(Date.UTC(year, month - 1, date + days));
+  return { year: shifted.getUTCFullYear(), month: shifted.getUTCMonth() + 1, date: shifted.getUTCDate() };
+};
+
+const makeDefaultDailyStart = (value = new Date()) => {
+  const parts = getIstDateTimeParts(value);
+  const startParts = parts.hour < DAILY_START_HOUR
+    ? addIstCalendarDays(value, -1)
+    : { year: parts.year, month: parts.month, date: parts.date };
+  return makeIstDate(startParts.year, startParts.month, startParts.date, DAILY_START_HOUR, 0);
+};
+
+const makeDefaultDailyEnd = (startDate) => {
+  const nextDay = addIstCalendarDays(startDate, 1);
+  return makeIstDate(
+    nextDay.year,
+    nextDay.month,
+    nextDay.date,
+    DAILY_END_HOUR,
+    DAILY_END_MINUTE,
+    DAILY_END_SECOND,
+    DAILY_END_MILLISECOND,
+  );
 };
 
 const startOfDay = (value) => {
@@ -32,23 +83,78 @@ const endOfDay = (value) => {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+const parseIstDateTime = (value, boundary = 'start') => {
+  if (!value) return boundary === 'end' ? endOfDay(new Date()) : startOfDay(new Date());
+  if (value instanceof Date) return value;
+  if (typeof value === 'string') {
+    if (DATE_ONLY_RE.test(value)) return boundary === 'end' ? endOfDay(value) : startOfDay(value);
+    if (DATE_TIME_LOCAL_RE.test(value)) {
+      const normalized = value.length === 16 ? `${value}:00` : value;
+      return new Date(`${normalized}+05:30`);
+    }
+  }
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) return parsed;
+  return boundary === 'end' ? endOfDay(new Date()) : startOfDay(new Date());
+};
+
+const parseDailyTargetStart = (value) => {
+  if (!value) return makeDefaultDailyStart();
+  if (typeof value === 'string' && DATE_ONLY_RE.test(value)) {
+    const [year, month, date] = value.split('-').map(Number);
+    return makeIstDate(year, month, date, DAILY_START_HOUR, 0);
+  }
+  return parseIstDateTime(value, 'start');
+};
+
+const parseDailyTargetEnd = (value, startDate) => {
+  if (!value) return makeDefaultDailyEnd(startDate);
+  if (typeof value === 'string' && DATE_ONLY_RE.test(value)) {
+    const [year, month, date] = value.split('-').map(Number);
+    return makeIstDate(
+      year,
+      month,
+      date,
+      DAILY_END_HOUR,
+      DAILY_END_MINUTE,
+      DAILY_END_SECOND,
+      DAILY_END_MILLISECOND,
+    );
+  }
+  return parseIstDateTime(value, 'end');
+};
+
 const dayDiff = (from, to) => Math.floor((startOfDay(to) - startOfDay(from)) / DAY_MS);
 const makeSlug = (title) =>
   title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') +
   '-' + Date.now().toString(36);
 
+const hasQuestionContent = (value = '') => String(value)
+  .replace(/<br\s*\/?\s*>/gi, ' ')
+  .replace(/<[^>]*>/g, ' ')
+  .replace(/&nbsp;|&#160;/gi, ' ')
+  .replace(/\s+/g, ' ')
+  .trim()
+  .length > 0;
+
 const normalizeCustomQuestions = (questions = []) => questions
   .map((question) => {
-    const options = (question.options || [])
-      .map((option) => ({ text: String(option?.text ?? option ?? '').trim() }))
-      .filter((option) => option.text);
+    const originalOptions = question.options || [];
+    const options = originalOptions
+      .map((option, index) => ({
+        originalIndex: index,
+        text: String(option?.text ?? option ?? '').trim(),
+      }))
+      .filter((option) => hasQuestionContent(option.text));
+    const originalCorrect = Number.isFinite(Number(question.correct)) ? Number(question.correct) : 0;
+    const correctIndex = options.findIndex((option) => option.originalIndex === originalCorrect);
     const correct = Math.min(
-      Math.max(0, Number(question.correct || 0)),
+      Math.max(0, correctIndex >= 0 ? correctIndex : 0),
       Math.max(0, options.length - 1)
     );
     return {
       question: String(question.question || '').trim(),
-      options,
+      options: options.map(({ text }) => ({ text })),
       correct,
       type: 'mcq',
       explanation: question.explanation || '',
@@ -60,7 +166,8 @@ const normalizeCustomQuestions = (questions = []) => questions
       image: question.image || '',
     };
   })
-  .filter((question) => question.question && question.options.length >= 2);
+  .filter((question) => hasQuestionContent(question.question) && question.options.length >= 2)
+  .slice(0, 5);
 
 const normalizePayload = (body = {}) => {
   const audienceType = body.audience?.type || body.audienceType || 'all';
@@ -70,12 +177,28 @@ const normalizePayload = (body = {}) => {
       ? body.plans
       : [];
 
+  const hasManualDates = Boolean(body.startDate || body.endDate || body.targetDate);
+  const autoSchedule = body.autoSchedule === true || (body.autoSchedule === undefined && !hasManualDates);
+  let startDate = null;
+  let endDate = null;
+  if (!autoSchedule) {
+    startDate = parseDailyTargetStart(body.startDate || body.targetDate);
+    endDate = parseDailyTargetEnd(body.endDate, startDate);
+    if (endDate <= startDate) endDate = makeDefaultDailyEnd(startDate);
+  }
+  const hasDuration = body.durationMins !== undefined && body.durationMins !== null && body.durationMins !== '';
+
   return {
     title: String(body.title || '').trim(),
     description: body.description || '',
-    startDate: startOfDay(body.startDate || body.targetDate),
-    endDate: endOfDay(body.endDate || body.startDate || body.targetDate),
-    durationMins: Math.max(0, Number(body.durationMins || 0)),
+    startDate,
+    endDate,
+    autoSchedule,
+    dayNumber: Math.max(1, Number(body.dayNumber || 1)),
+    scheduleAnchorDate: body.scheduleAnchorDate ? parseIstDateTime(body.scheduleAnchorDate, 'start') : null,
+    chapter: String(body.chapter || '').trim(),
+    topic: String(body.topic || '').trim(),
+    durationMins: hasDuration ? Math.max(1, Number(body.durationMins) || DEFAULT_DURATION_MINS) : DEFAULT_DURATION_MINS,
     questionsTarget: Math.max(0, Number(body.questionsTarget || 0)),
     coinsReward: Math.max(0, Number(body.coinsReward || 0)),
     targetType: body.targetType || 'practice',
@@ -90,7 +213,7 @@ const normalizePayload = (body = {}) => {
     categories: Array.isArray(body.categories) ? body.categories.filter(Boolean) : [],
     loopEnabled: body.loopEnabled === true,
     loopCycleDays: Math.max(1, Number(body.loopCycleDays || 15)),
-    loopEndsAt: body.loopEndsAt ? endOfDay(body.loopEndsAt) : null,
+    loopEndsAt: body.loopEndsAt ? parseIstDateTime(body.loopEndsAt, 'end') : null,
     priority: Number(body.priority || 0),
     isActive: body.isActive !== false,
   };
@@ -115,7 +238,7 @@ const syncLinkedQuestionCount = async (payload) => {
     return {
       ...payload,
       questionsTarget: test.questions?.length || 0,
-      durationMins: payload.durationMins || test.durationMins || 0,
+      durationMins: payload.durationMins || test.durationMins || DEFAULT_DURATION_MINS,
     };
   }
 
@@ -136,7 +259,7 @@ const syncLinkedQuestionCount = async (payload) => {
     return {
       ...payload,
       questionsTarget: questionCount,
-      durationMins: payload.durationMins || durationMins,
+      durationMins: payload.durationMins || durationMins || DEFAULT_DURATION_MINS,
     };
   }
 
@@ -153,17 +276,22 @@ const syncCustomQuestionTest = async (payload, req, existingTarget = null) => {
     throw error;
   }
 
+  const targetWindow = payload.autoSchedule
+    ? getEffectiveTargetWindow(payload)
+    : { startDate: payload.startDate, endDate: payload.endDate };
   const testPayload = {
     title: payload.title,
     description: payload.description,
     instructions: 'Daily target custom practice. Answer all questions and submit to complete your practice.',
     subject: 'Chemistry',
     difficulty: 'intermediate',
-    durationMins: payload.durationMins || 30,
+    durationMins: payload.durationMins || DEFAULT_DURATION_MINS,
     isFree: ['all', 'free'].includes(payload.audience?.type),
     isActive: true,
     isPublished: false,
-    testType: 'quiz',
+    testType: 'daily_target',
+    liveStartDate: targetWindow.startDate || null,
+    liveEndDate: targetWindow.endDate || null,
     attemptsAllowed: 0,
     shuffleQuestions: false,
     shuffleOptions: false,
@@ -191,27 +319,125 @@ const syncCustomQuestionTest = async (payload, req, existingTarget = null) => {
 
   return {
     ...payload,
+    chapter: payload.chapter || customQuestions[0]?.chapter || '',
+    topic: payload.topic || customQuestions[0]?.topic || '',
     test: test._id,
     questionsTarget: test.questions?.length || 0,
-    durationMins: test.durationMins || payload.durationMins,
+    durationMins: test.durationMins || payload.durationMins || DEFAULT_DURATION_MINS,
     buttonLabel: payload.buttonLabel || 'Start Practice',
   };
 };
 
+const getEffectiveTargetWindow = (target) => {
+  if (target.autoSchedule === true) {
+    const anchorDate = target.scheduleAnchorDate || target.createdAt || new Date();
+    const dayOffset = Math.max(0, Number(target.dayNumber || 1) - 1);
+    const startParts = addIstCalendarDays(anchorDate, dayOffset);
+    const startDate = makeIstDate(startParts.year, startParts.month, startParts.date, DAILY_START_HOUR, 0);
+    return { startDate, endDate: makeDefaultDailyEnd(startDate) };
+  }
+
+  const rawStart = new Date(target.startDate);
+  const rawEnd = new Date(target.endDate);
+  if (Number.isNaN(rawStart.getTime()) || Number.isNaN(rawEnd.getTime())) {
+    return { startDate: rawStart, endDate: rawEnd };
+  }
+
+  const startParts = getIstDateTimeParts(rawStart);
+  const endParts = getIstDateTimeParts(rawEnd);
+  const startWasBeforeDailyBoundary = startParts.hour < DAILY_START_HOUR;
+  const startDate = startWasBeforeDailyBoundary
+    ? makeIstDate(startParts.year, startParts.month, startParts.date, DAILY_START_HOUR, 0)
+    : rawStart;
+  const sameIstDate = startParts.year === endParts.year
+    && startParts.month === endParts.month
+    && startParts.date === endParts.date;
+
+  // Older/date-only backend records were stored as midnight-to-midnight or
+  // midnight-to-end-of-day. Read them using the Daily Target boundary too,
+  // so they still appear on the correct calendar day without a manual edit.
+  const endDate = startWasBeforeDailyBoundary && (sameIstDate || endParts.hour < DAILY_START_HOUR || rawEnd <= startDate)
+    ? makeDefaultDailyEnd(startDate)
+    : rawEnd;
+
+  return { startDate, endDate };
+};
+
+const attachAutomaticSchedule = async (payload) => {
+  if (!payload.autoSchedule) return payload;
+
+  let anchorDate = payload.scheduleAnchorDate;
+  if (!anchorDate) {
+    const firstDay = await DailyTarget.findOne({
+      autoSchedule: true,
+      dayNumber: 1,
+    }).sort({ createdAt: 1 }).select('scheduleAnchorDate startDate createdAt');
+    anchorDate = firstDay?.scheduleAnchorDate
+      || makeDefaultDailyStart(firstDay?.startDate || firstDay?.createdAt || new Date());
+  }
+
+  return {
+    ...payload,
+    startDate: null,
+    endDate: null,
+    scheduleAnchorDate: anchorDate,
+  };
+};
+
+// Automatic targets in one sequence must share one anchor. Without this
+// hydration, older records (created before scheduleAnchorDate was introduced)
+// fall back to their own createdAt and Day 2 becomes today's date as well.
+const hydrateAutomaticScheduleAnchors = async (targets = []) => {
+  const automaticTargets = targets.filter((target) => target?.autoSchedule === true);
+  if (automaticTargets.length === 0) return targets;
+
+  const sequenceTargets = await DailyTarget.find({ autoSchedule: true })
+    .sort({ dayNumber: 1, createdAt: 1 })
+    .select('_id dayNumber scheduleAnchorDate startDate createdAt')
+    .lean();
+  const firstDay = sequenceTargets[0];
+  const anchorDate = firstDay?.scheduleAnchorDate
+    || makeDefaultDailyStart(firstDay?.startDate || firstDay?.createdAt || new Date());
+  const missingIds = sequenceTargets
+    .filter((target) => !target.scheduleAnchorDate)
+    .map((target) => target._id);
+
+  if (missingIds.length > 0) {
+    await DailyTarget.updateMany(
+      { _id: { $in: missingIds } },
+      { $set: { scheduleAnchorDate: anchorDate, startDate: null, endDate: null } },
+    );
+  }
+
+  automaticTargets.forEach((target) => {
+    if (!target.scheduleAnchorDate) target.scheduleAnchorDate = anchorDate;
+    // Keep the in-memory object consistent for cycle calculations in this request.
+    target.startDate = null;
+    target.endDate = null;
+  });
+  return targets;
+};
+
 const getTargetCycleInfo = (target, value = new Date()) => {
   const today = startOfDay(value);
-  const targetStart = startOfDay(target.startDate);
-  const targetEnd = startOfDay(target.endDate);
-  const windowDays = Math.max(1, dayDiff(targetStart, targetEnd) + 1);
+  const targetWindow = getEffectiveTargetWindow(target);
+  const targetStart = startOfDay(targetWindow.startDate);
+  const targetEnd = startOfDay(targetWindow.endDate);
+  const endParts = getIstDateTimeParts(targetWindow.endDate);
+  const endsBeforeNextDailyBoundary = endParts.hour < DAILY_START_HOUR;
+  const windowDays = Math.max(
+    1,
+    dayDiff(targetStart, targetEnd) + 1 - (endsBeforeNextDailyBoundary ? 1 : 0),
+  );
 
   if (!target.loopEnabled) {
     return {
-      isVisibleToday: targetStart <= today && targetEnd >= today,
+      isVisibleToday: targetWindow.startDate <= value && targetWindow.endDate >= value,
       cycleNumber: 1,
       cycleLengthDays: windowDays,
-      daysUntilNext: targetStart > today ? dayDiff(today, targetStart) : 0,
-      effectiveStartDate: target.startDate,
-      effectiveEndDate: target.endDate,
+      daysUntilNext: targetWindow.startDate > value ? dayDiff(today, targetStart) : null,
+      effectiveStartDate: targetWindow.startDate,
+      effectiveEndDate: targetWindow.endDate,
     };
   }
 
@@ -301,19 +527,54 @@ const serializeProgress = (progress, questionFallback = 0, includeDraft = false)
   return payload;
 };
 
+const normalizeTextValue = (value) => (typeof value === 'string' ? value.trim() : '');
+
+const extractFirstAvailableQuestionMeta = (questions = []) => {
+  let chapter = '';
+  let topic = '';
+
+  for (const question of questions) {
+    if (!chapter) chapter = normalizeTextValue(question?.chapter);
+    if (!topic) topic = normalizeTextValue(question?.topic);
+    if (chapter && topic) break;
+  }
+
+  return { chapter, topic };
+};
+
+const enrichTargetChapterTopic = (target) => {
+  const baseChapter = normalizeTextValue(target.chapter);
+  const baseTopic = normalizeTextValue(target.topic);
+  if (baseChapter && baseTopic) return { chapter: baseChapter, topic: baseTopic };
+
+  const fallback = extractFirstAvailableQuestionMeta(target?.test?.questions || []);
+  const seriesFallback = extractFirstAvailableQuestionMeta(
+    (target?.testSeries?.tests || []).flatMap((item) => item?.test?.questions || []),
+  );
+
+  return {
+    chapter: baseChapter || fallback.chapter || seriesFallback.chapter,
+    topic: baseTopic || fallback.topic || seriesFallback.topic,
+  };
+};
+
 const serializeTarget = (target, progressMap = new Map()) => {
   const obj = target.toObject ? target.toObject() : target;
   const cycleInfo = getTargetCycleInfo(obj);
   const progressKey = `${obj._id.toString()}:${cycleInfo.cycleNumber || 1}`;
   const questionFallback = obj.questionsTarget || obj.test?.questions?.length || 0;
   const progress = serializeProgress(progressMap.get(progressKey), questionFallback);
+  const resolvedChapterTopic = enrichTargetChapterTopic(obj);
+
   return {
     ...obj,
+    chapter: resolvedChapterTopic.chapter,
+    topic: resolvedChapterTopic.topic,
     progress,
     isCompleted: progress.status === 'completed',
     actionUrl: getActionUrl(obj),
     cycleInfo,
-    isUpcoming: !cycleInfo.isVisibleToday && cycleInfo.daysUntilNext !== null && cycleInfo.daysUntilNext > 0,
+    isUpcoming: !cycleInfo.isVisibleToday && cycleInfo.daysUntilNext !== null && cycleInfo.daysUntilNext >= 0,
   };
 };
 
@@ -339,6 +600,18 @@ const getStudentPlanContext = async (studentId) => {
   };
 };
 
+const normalizeAudienceKey = (value) => String(value || '').trim().toLowerCase();
+
+const collectStudentCategoryKeys = (planContext, user) => {
+  const values = [
+    user?.category,
+    ...(Array.isArray(user?.categories) ? user.categories : []),
+    ...(Array.isArray(user?.examTags) ? user.examTags : []),
+    ...(planContext.categories || []),
+  ].filter(Boolean);
+  return new Set(values.map(normalizeAudienceKey).filter(Boolean));
+};
+
 const isTargetVisibleToStudent = (target, planContext, user) => {
   const cycleInfo = getTargetCycleInfo(target);
   if (!target.isActive || !cycleInfo.isVisibleToday) return false;
@@ -352,8 +625,9 @@ const isTargetVisibleToStudent = (target, planContext, user) => {
   }
 
   if (target.categories?.length) {
+    const studentCategoryKeys = collectStudentCategoryKeys(planContext, user);
     return target.categories.some((category) => (
-      category === user.category || planContext.categories.includes(category)
+      studentCategoryKeys.has(normalizeAudienceKey(category))
     ));
   }
   return true;
@@ -364,16 +638,18 @@ export const adminListDailyTargets = asyncHandler(async (_req, res) => {
     .populate('test', 'title testType durationMins isFree questions')
     .populate('testSeries', 'title isFree price')
     .sort({ startDate: -1, priority: -1, createdAt: -1 });
+  await hydrateAutomaticScheduleAnchors(targets);
   res.json(targets);
 });
 
 export const adminCreateDailyTarget = asyncHandler(async (req, res) => {
-  const payload = await syncCustomQuestionTest(normalizePayload(req.body), req);
+  const scheduledPayload = await attachAutomaticSchedule(normalizePayload(req.body));
+  const payload = await syncCustomQuestionTest(scheduledPayload, req);
   if (!payload.title) {
     res.status(400);
     throw new Error('Title is required');
   }
-  if (payload.endDate < payload.startDate) {
+  if (!payload.autoSchedule && payload.endDate < payload.startDate) {
     res.status(400);
     throw new Error('End date cannot be before start date');
   }
@@ -389,12 +665,13 @@ export const adminUpdateDailyTarget = asyncHandler(async (req, res) => {
     throw new Error('Daily target not found');
   }
 
-  const payload = await syncCustomQuestionTest(normalizePayload({ ...target.toObject(), ...req.body }), req, target);
+  const scheduledPayload = await attachAutomaticSchedule(normalizePayload({ ...target.toObject(), ...req.body }));
+  const payload = await syncCustomQuestionTest(scheduledPayload, req, target);
   if (!payload.title) {
     res.status(400);
     throw new Error('Title is required');
   }
-  if (payload.endDate < payload.startDate) {
+  if (!payload.autoSchedule && payload.endDate < payload.startDate) {
     res.status(400);
     throw new Error('End date cannot be before start date');
   }
@@ -438,14 +715,30 @@ export const getMyDailyTargets = asyncHandler(async (req, res) => {
   const targets = await DailyTarget.find({
     isActive: true,
     $or: [
+      { autoSchedule: true },
       { loopEnabled: true, $or: [{ loopEndsAt: null }, { loopEndsAt: { $gte: todayStart } }] },
-      { loopEnabled: { $ne: true }, endDate: { $gte: todayStart } },
+      // Include the previous IST calendar date as well. This keeps legacy or
+      // directly inserted midnight records eligible for the 6:00–5:59 window;
+      // getTargetCycleInfo performs the final exact visibility check.
+      { loopEnabled: { $ne: true }, endDate: { $gte: new Date(todayStart.getTime() - DAY_MS) } },
     ],
     $and: [{ $or: audienceClauses }],
   })
-    .populate('test', 'title testType durationMins isFree')
-    .populate('testSeries', 'title isFree price')
+    .populate({
+      path: 'test',
+      select: 'title testType durationMins isFree questions.chapter questions.topic',
+    })
+    .populate({
+      path: 'testSeries',
+      select: 'title isFree price tests',
+      populate: {
+        path: 'tests.test',
+        select: 'questions.chapter questions.topic',
+      },
+    })
     .sort({ priority: -1, startDate: 1, createdAt: -1 });
+
+  await hydrateAutomaticScheduleAnchors(targets);
 
   const filtered = targets.filter((target) => {
     const cycleInfo = getTargetCycleInfo(target, now);
@@ -453,8 +746,9 @@ export const getMyDailyTargets = asyncHandler(async (req, res) => {
       || (cycleInfo.daysUntilNext !== null && cycleInfo.daysUntilNext >= 0);
     if (!isTodayOrUpcoming) return false;
     if (!target.categories?.length) return true;
+    const studentCategoryKeys = collectStudentCategoryKeys(planContext, req.user);
     return target.categories.some((category) => (
-      category === req.user.category || planContext.categories.includes(category)
+      studentCategoryKeys.has(normalizeAudienceKey(category))
     ));
   });
 
@@ -476,7 +770,16 @@ export const getMyDailyTargets = asyncHandler(async (req, res) => {
       .filter(Boolean)
   );
 
-  res.json(filtered.map((target) => serializeTarget(target, progressMap)));
+  const orderedTargets = [...filtered].sort((left, right) => {
+    const leftInfo = getTargetCycleInfo(left, now);
+    const rightInfo = getTargetCycleInfo(right, now);
+    if (leftInfo.isVisibleToday !== rightInfo.isVisibleToday) return leftInfo.isVisibleToday ? -1 : 1;
+    const leftStart = leftInfo.effectiveStartDate?.getTime?.() || 0;
+    const rightStart = rightInfo.effectiveStartDate?.getTime?.() || 0;
+    return leftStart - rightStart;
+  });
+
+  res.json(orderedTargets.map((target) => serializeTarget(target, progressMap)));
 });
 
 export const getDailyTargetTest = asyncHandler(async (req, res) => {
@@ -488,6 +791,8 @@ export const getDailyTargetTest = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Daily target not found');
   }
+
+  await hydrateAutomaticScheduleAnchors([target]);
 
   const planContext = await getStudentPlanContext(req.user._id);
   if (!isTargetVisibleToStudent(target, planContext, req.user)) {
@@ -536,6 +841,7 @@ export const getDailyTargetTest = asyncHandler(async (req, res) => {
       subject: target.test.subject,
       durationMins: target.test.durationMins,
       totalMarks: target.test.totalMarks,
+      testType: 'daily_target',
       isDailyTest: true,
       questions: target.test.questions || [],
     },

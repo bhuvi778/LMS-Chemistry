@@ -10,6 +10,8 @@ import Payment from '../models/Payment.js';
 import Doubt from '../models/Doubt.js';
 import TestSeries from '../models/TestSeries.js';
 import TestSeriesEnrollment from '../models/TestSeriesEnrollment.js';
+import Test from '../models/Test.js';
+import TestAttempt from '../models/TestAttempt.js';
 import SystemSetting from '../models/SystemSetting.js';
 import PowerCourseProgress from '../models/PowerCourseProgress.js';
 import { notifyMany } from './notification.controller.js';
@@ -57,12 +59,19 @@ const studentLiveClassAccessFilter = (studentId, courseIds = []) => ({
 });
 
 export const stats = asyncHandler(async (_req, res) => {
-  const [students, courses, powerBatches, enrollments, revenueAgg, enrollmentTypeAgg, downloadSetting] = await Promise.all([
+  const [students, courses, powerBatches, testSeries, tests, enrollments, testSeriesEnrollments, revenueAgg, testSeriesRevenueAgg, enrollmentTypeAgg, downloadSetting] = await Promise.all([
     User.countDocuments({ role: 'student' }),
     Course.countDocuments({ isPowerCourse: { $ne: true } }),
     Course.countDocuments({ isPowerCourse: true }),
+    TestSeries.countDocuments(),
+    Test.countDocuments(),
     Enrollment.countDocuments(),
+    TestSeriesEnrollment.countDocuments({ paymentStatus: 'paid' }),
     Enrollment.aggregate([{ $group: { _id: null, total: { $sum: '$pricePaid' } } }]),
+    TestSeriesEnrollment.aggregate([
+      { $match: { paymentStatus: 'paid' } },
+      { $group: { _id: null, total: { $sum: '$pricePaid' } } },
+    ]),
     Enrollment.aggregate([
       { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
       { $unwind: { path: '$courseDoc', preserveNullAndEmptyArrays: true } },
@@ -84,11 +93,15 @@ export const stats = asyncHandler(async (_req, res) => {
     students,
     courses,
     powerBatches,
+    testSeries,
+    tests,
     allCourses: courses + powerBatches,
     enrollments,
+    testSeriesEnrollments,
     courseEnrollments: typeMap.course?.enrollments || 0,
     powerBatchEnrollments: typeMap.powerBatch?.enrollments || 0,
     revenue: revenueAgg[0]?.total || 0,
+    testSeriesRevenue: testSeriesRevenueAgg[0]?.total || 0,
     courseRevenue: typeMap.course?.revenue || 0,
     powerBatchRevenue: typeMap.powerBatch?.revenue || 0,
     appDownloads: downloadSetting ? Number(downloadSetting.value || 0) : 0,
@@ -116,6 +129,14 @@ export const statsDetail = asyncHandler(async (_req, res) => {
     powerTypeSplit,
     powerProgressAgg,
     doubtStats,
+    publishedTestSeries,
+    publishedTests,
+    testSeriesEnrollmentAgg,
+    testTypeSplit,
+    testSeriesCategorySplit,
+    topTestSeries,
+    testAttemptAgg,
+    dailyTargetAttemptAgg,
   ] = await Promise.all([
     Enrollment.aggregate([
       { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
@@ -289,6 +310,79 @@ export const statsDetail = asyncHandler(async (_req, res) => {
       Doubt.countDocuments({ status: 'open' }),
       Doubt.countDocuments({ status: 'answered' }),
     ]).then(([open, answered]) => ({ open, answered })),
+    TestSeries.countDocuments({ isPublished: true, isActive: true }),
+    Test.countDocuments({ isPublished: true, isActive: true }),
+    TestSeriesEnrollment.aggregate([
+      { $match: { paymentStatus: 'paid' } },
+      {
+        $group: {
+          _id: null,
+          enrollments: { $sum: 1 },
+          revenue: { $sum: '$pricePaid' },
+          students: { $addToSet: '$student' },
+        },
+      },
+    ]),
+    Test.aggregate([
+      {
+        $group: {
+          _id: '$testType',
+          count: { $sum: 1 },
+          published: { $sum: { $cond: [{ $and: ['$isPublished', '$isActive'] }, 1, 0] } },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]),
+    TestSeries.aggregate([
+      { $unwind: { path: '$categories', preserveNullAndEmptyArrays: true } },
+      {
+        $group: {
+          _id: { $ifNull: ['$categories', 'Uncategorized'] },
+          count: { $sum: 1 },
+        },
+      },
+      { $sort: { count: -1 } },
+    ]),
+    TestSeriesEnrollment.aggregate([
+      { $match: { paymentStatus: 'paid' } },
+      { $group: { _id: '$testSeries', enrollmentCount: { $sum: 1 }, revenue: { $sum: '$pricePaid' } } },
+      { $sort: { enrollmentCount: -1 } },
+      { $limit: 5 },
+      { $lookup: { from: 'testseries', localField: '_id', foreignField: '_id', as: 'seriesDoc' } },
+      { $unwind: { path: '$seriesDoc', preserveNullAndEmptyArrays: true } },
+      {
+        $project: {
+          title: '$seriesDoc.title',
+          categories: '$seriesDoc.categories',
+          rating: '$seriesDoc.rating',
+          enrollmentCount: 1,
+          revenue: 1,
+        },
+      },
+    ]),
+    TestAttempt.aggregate([
+      {
+        $group: {
+          _id: null,
+          attempts: { $sum: 1 },
+          avgScore: { $avg: '$percentage' },
+          avgTimeSecs: { $avg: '$timeTakenSecs' },
+          completedStudents: { $addToSet: '$user' },
+        },
+      },
+    ]),
+    TestAttempt.aggregate([
+      { $lookup: { from: 'tests', localField: 'test', foreignField: '_id', as: 'testDoc' } },
+      { $unwind: { path: '$testDoc', preserveNullAndEmptyArrays: true } },
+      { $match: { 'testDoc.testType': 'daily_target' } },
+      {
+        $group: {
+          _id: null,
+          attempts: { $sum: 1 },
+          avgScore: { $avg: '$percentage' },
+        },
+      },
+    ]),
   ]);
 
   // Fill missing days in last 7
@@ -350,6 +444,9 @@ export const statsDetail = asyncHandler(async (_req, res) => {
       revenue: row.revenue,
     }));
   const sum = (rows, key) => rows.reduce((total, row) => total + (row[key] || 0), 0);
+  const seriesEnrollmentSummary = testSeriesEnrollmentAgg[0] || {};
+  const testAttemptSummary = testAttemptAgg[0] || {};
+  const dailyAttemptSummary = dailyTargetAttemptAgg[0] || {};
 
   res.json({
     enrollmentsByCat,
@@ -383,6 +480,26 @@ export const statsDetail = asyncHandler(async (_req, res) => {
       enrollments: sum(summarizePlanSplit('powerBatch'), 'count'),
       revenue: sum(summarizePlanSplit('powerBatch'), 'revenue'),
       progress: powerProgressAgg,
+    },
+    testSeriesAnalytics: {
+      published: publishedTestSeries,
+      testsPublished: publishedTests,
+      enrollments: seriesEnrollmentSummary.enrollments || 0,
+      revenue: seriesEnrollmentSummary.revenue || 0,
+      uniqueStudents: seriesEnrollmentSummary.students?.length || 0,
+      attempts: testAttemptSummary.attempts || 0,
+      avgScore: Math.round(testAttemptSummary.avgScore || 0),
+      avgTimeMins: Math.round((testAttemptSummary.avgTimeSecs || 0) / 60),
+      activeAttemptStudents: testAttemptSummary.completedStudents?.length || 0,
+      dailyTargetAttempts: dailyAttemptSummary.attempts || 0,
+      dailyTargetAvgScore: Math.round(dailyAttemptSummary.avgScore || 0),
+      typeSplit: testTypeSplit.map((row) => ({
+        type: row._id || 'test_series',
+        count: row.count,
+        published: row.published,
+      })),
+      categorySplit: testSeriesCategorySplit,
+      topItems: topTestSeries,
     },
     doubtStats,
   });
@@ -422,11 +539,11 @@ export const allEnrollments = asyncHandler(async (_req, res) => {
   const [courseEnrolls, testSeriesEnrolls] = await Promise.all([
     Enrollment.find()
       .populate('student', 'name email studentId phone avatar createdAt')
-      .populate('course', 'title category price thumbnail isPowerCourse')
+      .populate('course', 'title category categories price thumbnail plans courseType isPowerCourse powerCourseType powerCourseDuration')
       .sort({ createdAt: -1 }),
     TestSeriesEnrollment.find()
       .populate('student', 'name email studentId phone avatar createdAt')
-      .populate('testSeries', 'title categories price')
+      .populate('testSeries', 'title categories price thumbnail validity')
       .sort({ createdAt: -1 })
   ]);
 
@@ -434,18 +551,20 @@ export const allEnrollments = asyncHandler(async (_req, res) => {
     .filter((e) => e.course)
     .map(e => ({
       ...e.toObject(),
-      type: 'course'
+      type: 'course',
+      productType: e.course.isPowerCourse ? 'power_batch' : 'course',
     }));
 
-  const seriesList = testSeriesEnrolls.map(e => ({
+  const seriesList = testSeriesEnrolls.filter((e) => e.testSeries).map(e => ({
     ...e.toObject(),
     type: 'test_series',
+    productType: 'test_series',
     course: e.testSeries ? {
       _id: e.testSeries._id,
       title: e.testSeries.title,
       category: e.testSeries.categories?.[0] || 'Test Series',
       price: e.testSeries.price,
-      thumbnail: null
+      thumbnail: e.testSeries.thumbnail || null
     } : null
   }));
 
@@ -778,6 +897,17 @@ export const adminRemoveEnrollmentById = asyncHandler(async (req, res) => {
     });
   }
 
+  res.json({ ok: true });
+});
+
+export const adminRemoveTestSeriesEnrollmentById = asyncHandler(async (req, res) => {
+  const enrollment = await TestSeriesEnrollment.findOne({
+    _id: req.params.enrollmentId,
+    student: req.params.id,
+  });
+  if (!enrollment) { res.status(404); throw new Error('Enrollment not found'); }
+
+  await enrollment.deleteOne();
   res.json({ ok: true });
 });
 

@@ -33,6 +33,28 @@ import {
   Youtube,
 } from 'lucide-react';
 import SecureYTPlayer from '../components/SecureYTPlayer.jsx';
+
+const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
+
+const getStoredTestSession = (testId, userId) => {
+  if (!testId || !userId) return null;
+  try {
+    const raw = localStorage.getItem(testSessionKey(String(testId), userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.testId || parsed.testId !== String(testId) || parsed.submitted === true) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const getResumeSessionForTest = (test, userId) => {
+  const testId = test?._id || test?.testId || test;
+  if (test?.resumeOnExit !== true) return null;
+  return getStoredTestSession(testId, userId);
+};
+
 // ─── Video Player ─────────────────────────────────────────────────────────────
 function getYouTubeEmbedUrl(url) {
   if (!url) return '';
@@ -521,12 +543,19 @@ function PdfsTab({ pdfs, onViewPdf }) {
 
 // ─── Tests Tab ────────────────────────────────────────────────────────────────
 function TestsTab({ tests, courseId, myAttempts = [] }) {
+  const { user } = useAuth();
+  const userId = user?._id || user?.id;
   const getAttempts = (testId) => myAttempts.filter((a) => a.test === testId || a.test?._id === testId);
 
   const DIFF_COLORS = {
     basic: 'bg-emerald-100 text-emerald-700',
     intermediate: 'bg-amber-100 text-amber-700',
     advanced: 'bg-rose-100 text-rose-700',
+  };
+  const DIFF_LABELS = {
+    basic: 'Easy',
+    intermediate: 'Medium',
+    advanced: 'Hard',
   };
 
   if (!tests || tests.length === 0) {
@@ -545,7 +574,10 @@ function TestsTab({ tests, courseId, myAttempts = [] }) {
         const attempt = testAttempts[0];
         const attemptsAllowed = t.attemptsAllowed ?? 0;
         const remainingAttempts = attemptsAllowed > 0 ? Math.max(0, attemptsAllowed - testAttempts.length) : null;
-        const canRetake = attemptsAllowed === 0 || remainingAttempts > 0;
+        const resumeSession = getResumeSessionForTest(t, userId);
+        const canRetake = (attemptsAllowed === 0 || remainingAttempts > 0) && !resumeSession;
+        const startHref = `/take-test/${t._id}?courseId=${courseId}`;
+        const resumeHref = `/take-test/${t._id}?resume=1&courseId=${courseId}`;
         return (
           <div key={t._id} className="card p-5 hover:shadow-md transition flex flex-col justify-between">
             <div className="flex items-start gap-3 mb-4">
@@ -560,7 +592,7 @@ function TestsTab({ tests, courseId, myAttempts = [] }) {
                 <div className="flex flex-wrap gap-2 text-xs">
                   {t.difficulty && (
                     <span className={`px-2 py-0.5 rounded-full font-medium ${DIFF_COLORS[t.difficulty] || 'bg-slate-100 text-slate-600'}`}>
-                      {t.difficulty}
+                      {DIFF_LABELS[t.difficulty] || t.difficulty}
                     </span>
                   )}
                   {t.durationMins > 0 && (
@@ -591,9 +623,16 @@ function TestsTab({ tests, courseId, myAttempts = [] }) {
                   >
                     View Result
                   </Link>
-                  {canRetake ? (
+                  {resumeSession ? (
                     <Link
-                      to={`/take-test/${t._id}?courseId=${courseId}`}
+                      to={resumeHref}
+                      className="btn-primary flex-1 !py-2 text-xs justify-center !bg-emerald-600 hover:!bg-emerald-700"
+                    >
+                      Resume
+                    </Link>
+                  ) : canRetake ? (
+                    <Link
+                      to={startHref}
                       className="btn-primary flex-1 !py-2 text-xs justify-center"
                     >
                       Re-attempt
@@ -610,10 +649,10 @@ function TestsTab({ tests, courseId, myAttempts = [] }) {
               </div>
             ) : (
               <Link
-                to={`/take-test/${t._id}?courseId=${courseId}`}
-                className="btn-primary w-full justify-center !py-2 text-sm"
+                to={resumeSession ? resumeHref : startHref}
+                className={`btn-primary w-full justify-center !py-2 text-sm ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
               >
-                Start Test
+                {resumeSession ? 'Resume Test' : 'Start Test'}
               </Link>
             )}
           </div>
@@ -827,6 +866,8 @@ function ReviewsTab({ courseId, user }) {
 
 // ─── Test Series Tab ──────────────────────────────────────────────────────────
 function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
+  const { user } = useAuth();
+  const userId = user?._id || user?.id;
   const [series, setSeries] = useState([]);
   const [standaloneTests, setStandaloneTests] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -889,6 +930,7 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
             {standaloneTests.map((t, idx) => {
               const testId = t._id;
               const testTitle = t.title || `Test ${idx + 1}`;
+              const resumeSession = getResumeSessionForTest(t, userId);
               return (
                 <div key={testId || idx} className="p-4 rounded-xl border border-slate-100 bg-slate-50/45 hover:bg-slate-50 hover:border-brand-200 transition">
                   <div className="flex items-start justify-between gap-3 mb-3">
@@ -903,7 +945,11 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
                             t.difficulty === 'intermediate' ? 'bg-amber-100 text-amber-700' :
                             'bg-emerald-100 text-emerald-700'
                           }`}>
-                            {t.difficulty}
+                            {{
+                              basic: 'Easy',
+                              intermediate: 'Medium',
+                              advanced: 'Hard',
+                            }[t.difficulty] || t.difficulty}
                           </span>
                         )}
                       </div>
@@ -915,10 +961,10 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
                     </div>
                     {testId && (
                       <Link
-                        to={`/take-test/${testId}?courseId=${courseId}`}
-                        className="btn-primary !py-2 !px-4 text-xs whitespace-nowrap shrink-0"
+                        to={resumeSession ? `/take-test/${testId}?resume=1&courseId=${courseId}` : `/take-test/${testId}?courseId=${courseId}`}
+                        className={`btn-primary !py-2 !px-4 text-xs whitespace-nowrap shrink-0 ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
                       >
-                        Start Test
+                        {resumeSession ? 'Resume Test' : 'Start Test'}
                       </Link>
                     )}
                   </div>
@@ -1035,6 +1081,7 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
                           const t = testEntry.test || testEntry;
                           const testId = t._id || t;
                           const testTitle = t.title || `Test ${idx + 1}`;
+                          const resumeSession = getResumeSessionForTest(t, userId);
                           return (
                             <div key={testId || idx} className="p-4 rounded-xl border border-slate-100 bg-white hover:border-brand-200 transition">
                               <div className="flex items-start justify-between gap-3 mb-3">
@@ -1056,10 +1103,10 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
                                 </div>
                                 {testId && (
                                   <Link
-                                    to={`/take-test/${testId}?seriesId=${s._id}&courseId=${courseId}`}
-                                    className="btn-primary !py-2 !px-4 text-xs whitespace-nowrap shrink-0"
+                                    to={resumeSession ? `/take-test/${testId}?resume=1&seriesId=${s._id}&courseId=${courseId}` : `/take-test/${testId}?seriesId=${s._id}&courseId=${courseId}`}
+                                    className={`btn-primary !py-2 !px-4 text-xs whitespace-nowrap shrink-0 ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
                                   >
-                                    Start Test
+                                    {resumeSession ? 'Resume Test' : 'Start Test'}
                                   </Link>
                                 )}
                               </div>
@@ -1106,20 +1153,24 @@ function TestSeriesTab({ courseId, onViewPdf, onPlayVideo }) {
                   <div>
                     <h5 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-3">Tests</h5>
                     <div className="space-y-3">
-                      {(s.tests || []).filter((t) => !t.subType).map((testEntry, idx) => {
-                        const t = testEntry.test || testEntry;
-                        const testId = t._id || t;
-                        return (
+	                      {(s.tests || []).filter((t) => !t.subType).map((testEntry, idx) => {
+	                        const t = testEntry.test || testEntry;
+	                        const testId = t._id || t;
+	                        const resumeSession = getResumeSessionForTest(t, userId);
+	                        return (
                           <div key={testId || idx} className="p-4 rounded-xl border border-slate-100 bg-white flex items-center justify-between gap-3">
                             <div>
                               <div className="font-bold text-slate-800 text-sm">{t.title || `Test ${idx + 1}`}</div>
                               {t.durationMins > 0 && <div className="text-[11px] text-slate-400 mt-0.5">⏱ {t.durationMins} min</div>}
-                            </div>
-                            {testId && (
-                              <Link to={`/take-test/${testId}?seriesId=${s._id}&courseId=${courseId}`} className="btn-primary !py-2 !px-3 text-xs whitespace-nowrap shrink-0">
-                                Start Test
-                              </Link>
-                            )}
+	                            </div>
+	                            {testId && (
+	                              <Link
+	                                to={resumeSession ? `/take-test/${testId}?resume=1&seriesId=${s._id}&courseId=${courseId}` : `/take-test/${testId}?seriesId=${s._id}&courseId=${courseId}`}
+	                                className={`btn-primary !py-2 !px-3 text-xs whitespace-nowrap shrink-0 ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                              >
+	                                {resumeSession ? 'Resume Test' : 'Start Test'}
+	                              </Link>
+	                            )}
                           </div>
                         );
                       })}
@@ -1379,6 +1430,8 @@ function VideoModal({ url, title, courseId, onClose }) {
 
 // ─── Subjects Tab ─────────────────────────────────────────────────────────────
 function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf }) {
+  const { user } = useAuth();
+  const userId = user?._id || user?.id;
   const [activeSubjectId, setActiveSubjectId] = useState(subjects[0]?._id || null);
   const [expandedChapters, setExpandedChapters] = useState({});
 
@@ -1397,6 +1450,13 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
 
   const getAttempt = (testId) => {
     return myAttempts.find((a) => a.test === testId || a.test?._id === testId);
+  };
+
+  const getItemResumeSession = (item, attempt) => {
+    const testId = item?.testId || attempt?.test?._id || attempt?.test;
+    const resumeEnabled = item?.resumeOnExit === true || attempt?.test?.resumeOnExit === true;
+    if (!resumeEnabled) return null;
+    return getStoredTestSession(testId, userId);
   };
 
   if (!subjects || subjects.length === 0) {
@@ -1582,9 +1642,10 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                           <ClipboardList size={14} className="text-violet-600" /> Mock Test
                         </h5>
                         <div className="grid sm:grid-cols-2 gap-3">
-                          {ch.tests.map((item, idx) => {
-                            const attempt = getAttempt(item.testId);
-                            return (
+	                          {ch.tests.map((item, idx) => {
+	                            const attempt = getAttempt(item.testId);
+	                            const resumeSession = getItemResumeSession(item, attempt);
+	                            return (
                               <div key={item._id || idx} className="p-3.5 rounded-xl border border-slate-100 bg-white hover:border-violet-200 transition flex flex-col justify-between">
                                 <div className="flex items-start gap-3 mb-3">
                                   <div className="w-9 h-9 rounded-lg bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
@@ -1616,21 +1677,21 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                                       >
                                         Result
                                       </Link>
-                                      <Link
-                                        to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                        className="btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold"
-                                      >
-                                        Retake
-                                      </Link>
+	                                      <Link
+	                                        to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                        className={`btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                      >
+	                                        {resumeSession ? 'Resume' : 'Retake'}
+	                                      </Link>
                                     </div>
                                   </div>
                                 ) : (
-                                  <Link
-                                    to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                    className="btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block"
-                                  >
-                                    Start Test
-                                  </Link>
+	                                  <Link
+	                                    to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                    className={`btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                  >
+	                                    {resumeSession ? 'Resume Test' : 'Start Test'}
+	                                  </Link>
                                 )}
                               </div>
                             );
@@ -1649,9 +1710,10 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                           {/* DPP Online Tests */}
                           {ch.dpps?.length > 0 && (
                             <div className="grid sm:grid-cols-2 gap-3">
-                              {ch.dpps.map((item, idx) => {
-                                const attempt = getAttempt(item.testId);
-                                return (
+	                              {ch.dpps.map((item, idx) => {
+	                                const attempt = getAttempt(item.testId);
+	                                const resumeSession = getItemResumeSession(item, attempt);
+	                                return (
                                   <div key={item._id || idx} className="p-3.5 rounded-xl border border-slate-100 bg-white hover:border-indigo-200 transition flex flex-col justify-between">
                                     <div className="flex items-start gap-3 mb-3">
                                       <div className="w-9 h-9 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
@@ -1682,22 +1744,22 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                                             className="btn-outline flex-1 !py-1.5 text-[11px] text-center justify-center font-bold"
                                           >
                                             Result
-                                          </Link>
-                                          <Link
-                                            to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                            className="btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold"
-                                          >
-                                            Retake
-                                          </Link>
+	                                          </Link>
+	                                          <Link
+	                                            to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                            className={`btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                          >
+	                                            {resumeSession ? 'Resume' : 'Retake'}
+	                                          </Link>
                                         </div>
                                       </div>
                                     ) : (
-                                      <Link
-                                        to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                        className="btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block"
-                                      >
-                                        Start DPP Test
-                                      </Link>
+	                                      <Link
+	                                        to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                        className={`btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                      >
+	                                        {resumeSession ? 'Resume DPP Test' : 'Start DPP Test'}
+	                                      </Link>
                                     )}
                                   </div>
                                 );
@@ -1757,9 +1819,10 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                           <BookOpen size={14} className="text-amber-600" /> Previous Year Questions (PYQ)
                         </h5>
                         <div className="grid sm:grid-cols-2 gap-3">
-                          {ch.pyqs?.map((item, idx) => {
-                            const attempt = getAttempt(item.testId);
-                            return (
+	                          {ch.pyqs?.map((item, idx) => {
+	                            const attempt = getAttempt(item.testId);
+	                            const resumeSession = getItemResumeSession(item, attempt);
+	                            return (
                               <div key={item._id || idx} className="p-3.5 rounded-xl border border-slate-100 bg-white hover:border-amber-200 transition flex flex-col justify-between">
                                 <div className="flex items-start gap-3 mb-3">
                                   <div className="w-9 h-9 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
@@ -1790,22 +1853,22 @@ function SubjectsTab({ subjects, myAttempts, courseId, onPlayVideo, onViewPdf })
                                         className="btn-outline flex-1 !py-1.5 text-[11px] text-center justify-center font-bold"
                                       >
                                         Result
-                                      </Link>
-                                      <Link
-                                        to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                        className="btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold"
-                                      >
-                                        Retake
-                                      </Link>
+	                                      </Link>
+	                                      <Link
+	                                        to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                        className={`btn-primary flex-1 !py-1.5 text-[11px] justify-center font-bold ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                      >
+	                                        {resumeSession ? 'Resume' : 'Retake'}
+	                                      </Link>
                                     </div>
                                   </div>
                                 ) : (
-                                  <Link
-                                    to={`/take-test/${item.testId}?courseId=${courseId}`}
-                                    className="btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block"
-                                  >
-                                    Start PYQ Test
-                                  </Link>
+	                                  <Link
+	                                    to={resumeSession ? `/take-test/${item.testId}?resume=1&courseId=${courseId}` : `/take-test/${item.testId}?courseId=${courseId}`}
+	                                    className={`btn-primary w-full justify-center !py-1.5 text-[11px] font-bold text-center block ${resumeSession ? '!bg-emerald-600 hover:!bg-emerald-700' : ''}`}
+	                                  >
+	                                    {resumeSession ? 'Resume PYQ Test' : 'Start PYQ Test'}
+	                                  </Link>
                                 )}
                               </div>
                             );
@@ -2053,8 +2116,6 @@ export default function LearnCourse() {
 
   const { course, pdfs, tests, liveClasses = [], enrollment } = data;
   const lessons = course.lessons || [];
-  const ytLectures = course.ytLectures || [];
-  const activeYtLectures = ytLectures.filter((lecture) => lecture.isActive !== false);
   const planType = enrollment?.planType || 'batch';
 
   if (enrollment?.isPaused) {
@@ -2108,7 +2169,6 @@ export default function LearnCourse() {
     ...(course.courseType === 'live' || liveClasses.length > 0 ? [
       { k: 'live', l: `${planType === 'batch' ? '🔒 ' : ''}Live Classes${liveClasses.length ? ` (${liveClasses.length})` : ''}`, icon: Video }
     ] : []),
-    { k: 'yt-lectures', l: `YT Lectures${activeYtLectures.length ? ` (${activeYtLectures.length})` : ''}`, icon: Youtube },
     { k: 'timetable', l: 'Time Table', icon: Calendar },
     { k: 'syllabus', l: 'Syllabus', icon: BookMarked },
     { k: 'test-series', l: 'Test Series', icon: ListChecks },
@@ -2265,9 +2325,6 @@ export default function LearnCourse() {
           ) : (
             <LiveClassesTab liveClasses={liveClasses} />
           )
-        )}
-        {tab === 'yt-lectures' && (
-          <YtLecturesTab lectures={ytLectures} onViewPdf={(pdf) => setOpenPdf(pdf)} />
         )}
         {tab === 'test-series' && (
           <TestSeriesTab

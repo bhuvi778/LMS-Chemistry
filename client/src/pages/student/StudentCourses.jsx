@@ -21,6 +21,7 @@ function loadRazorpayScript() {
 export default function StudentCourses() {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('enrolled');
+  const [courseFilter, setCourseFilter] = useState('all');
   const [enrollments, setEnrollments] = useState([]);
   const [allCourses, setAllCourses] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -191,6 +192,31 @@ export default function StudentCourses() {
 
   const enrolledCourseIds = new Set(enrollments.map(e => String(e.course?._id || e.course)));
 
+  const isFreeCourse = (course) => course?.isFree === true || Number(course?.price || 0) <= 0;
+
+  const matchesCourseFilter = (course, filter = courseFilter) => {
+    if (!course) return false;
+    if (filter === 'live') return course.courseType === 'live';
+    if (filter === 'recorded') return (course.courseType || 'recorded') === 'recorded';
+    if (filter === 'free') return isFreeCourse(course);
+    return true;
+  };
+
+  const filteredEnrollments = enrollments.filter((e) => matchesCourseFilter(e.course));
+  const filteredAllCourses = allCourses.filter((course) => matchesCourseFilter(course));
+  const activeCoursePool = activeTab === 'enrolled'
+    ? enrollments.map((e) => e.course).filter(Boolean)
+    : allCourses;
+
+  const countByFilter = (filter) => activeCoursePool.filter((course) => matchesCourseFilter(course, filter)).length;
+
+  const courseFilters = [
+    { key: 'all', label: 'All', count: activeCoursePool.length },
+    { key: 'live', label: 'Live', count: countByFilter('live') },
+    { key: 'recorded', label: 'Recorded', count: countByFilter('recorded') },
+    { key: 'free', label: 'Free', count: countByFilter('free') },
+  ];
+
   const downloadInvoice = async (paymentId, invoiceNumber) => {
     try {
       const resp = await api.get(`/payment/invoice/${paymentId}`, { responseType: 'blob' });
@@ -206,8 +232,8 @@ export default function StudentCourses() {
   };
 
   const tabs = [
-    { key: 'enrolled', label: 'My Enrolled Courses', count: enrollments.length },
-    { key: 'all', label: 'All Courses', count: allCourses.length },
+    { key: 'enrolled', label: 'My Enrolled Courses', count: filteredEnrollments.length },
+    { key: 'all', label: 'All Courses', count: filteredAllCourses.length },
   ];
 
   return (
@@ -242,20 +268,43 @@ export default function StudentCourses() {
         ))}
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        {courseFilters.map((filter) => (
+          <button
+            key={filter.key}
+            onClick={() => setCourseFilter(filter.key)}
+            className={`inline-flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs font-extrabold transition-all ${
+              courseFilter === filter.key
+                ? 'border-brand-200 bg-brand-600 text-white shadow-soft'
+                : 'border-slate-200 bg-white text-slate-600 hover:border-brand-200 hover:text-brand-700'
+            }`}
+          >
+            {filter.label}
+            <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
+              courseFilter === filter.key ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'
+            }`}>
+              {filter.count}
+            </span>
+          </button>
+        ))}
+      </div>
+
       {loading ? (
         <div className="bg-white rounded-3xl border border-slate-100 p-12 flex items-center justify-center min-h-[300px]">
           <LogoLoader size={60} text="Loading courses..." />
         </div>
       ) : activeTab === 'enrolled' ? (
         /* ── My Enrolled Courses ── */
-        enrollments.length === 0 ? (
+        filteredEnrollments.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-100 p-12 text-center shadow-sm">
             <div className="w-16 h-16 rounded-full bg-slate-50 text-slate-400 flex items-center justify-center mx-auto mb-4 border border-slate-100">
               <BookOpen size={28} />
             </div>
             <h3 className="font-bold text-slate-700 text-lg">No Enrolled Courses</h3>
             <p className="text-slate-400 text-sm mt-1 max-w-sm mx-auto">
-              You haven't enrolled in any courses yet. Browse all courses and sign up!
+              {courseFilter === 'all'
+                ? "You haven't enrolled in any courses yet. Browse all courses and sign up!"
+                : 'No enrolled courses found for this filter.'}
             </p>
             <button
               onClick={() => setActiveTab('all')}
@@ -266,7 +315,7 @@ export default function StudentCourses() {
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {enrollments.map((e) => (
+            {filteredEnrollments.map((e) => (
               <div key={e._id} className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm flex flex-col justify-between group hover:shadow-md transition-all duration-300">
                 <div>
                   <div className="relative aspect-video w-full overflow-hidden bg-slate-100">
@@ -406,14 +455,16 @@ export default function StudentCourses() {
         )
       ) : (
         /* ── All Courses ── */
-        allCourses.length === 0 ? (
+        filteredAllCourses.length === 0 ? (
           <div className="bg-white rounded-3xl border border-slate-100 p-12 text-center shadow-sm">
             <Globe size={40} className="mx-auto mb-4 text-slate-300" />
-            <h3 className="font-bold text-slate-700 text-lg">No courses available</h3>
+            <h3 className="font-bold text-slate-700 text-lg">
+              {courseFilter === 'all' ? 'No courses available' : 'No courses found for this filter'}
+            </h3>
           </div>
         ) : (
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {allCourses.map((course) => {
+            {filteredAllCourses.map((course) => {
               const isEnrolled = enrolledCourseIds.has(String(course._id));
               return (
                 <div key={course._id} className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm flex flex-col justify-between group hover:shadow-md transition-all duration-300">
@@ -562,6 +613,9 @@ export default function StudentCourses() {
 
       {pauseModalEnrollment && (() => {
         const isLive = pauseModalEnrollment.course?.courseType === 'live';
+        const pauseUsed = pauseModalEnrollment.pauseHistory?.length || 0;
+        const pauseLimit = 3;
+        const pauseRemaining = Math.max(0, pauseLimit - pauseUsed);
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
             <div className="bg-white rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 border border-slate-100 animate-in fade-in zoom-in duration-200">
@@ -587,6 +641,21 @@ export default function StudentCourses() {
                   <span className="text-sm font-bold text-slate-700">{pauseModalEnrollment.course?.title}</span>
                 </div>
 
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-2xl border border-indigo-100 bg-indigo-50 px-3 py-2 text-center">
+                    <div className="text-[9px] font-black uppercase tracking-wide text-indigo-400">Allowed</div>
+                    <div className="mt-0.5 text-sm font-black text-indigo-800">{pauseLimit} times</div>
+                  </div>
+                  <div className="rounded-2xl border border-emerald-100 bg-emerald-50 px-3 py-2 text-center">
+                    <div className="text-[9px] font-black uppercase tracking-wide text-emerald-400">Left</div>
+                    <div className="mt-0.5 text-sm font-black text-emerald-800">{pauseRemaining}</div>
+                  </div>
+                  <div className="rounded-2xl border border-amber-100 bg-amber-50 px-3 py-2 text-center">
+                    <div className="text-[9px] font-black uppercase tracking-wide text-amber-500">Resume</div>
+                    <div className="mt-0.5 text-sm font-black text-amber-800">After 7d</div>
+                  </div>
+                </div>
+
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Select Pause Duration</label>
                   <select
@@ -600,6 +669,9 @@ export default function StudentCourses() {
                       </option>
                     ))}
                   </select>
+                  <p className="text-[10px] font-bold leading-relaxed text-slate-400">
+                    You can pause a course maximum {pauseLimit} times. Each pause can be 7, 14, 21, or 28 days. Manual resume is allowed only after minimum 7 days.
+                  </p>
                 </div>
 
                 {isLive ? (
@@ -608,11 +680,14 @@ export default function StudentCourses() {
                       <AlertTriangle size={16} className="text-rose-600 shrink-0" />
                       <span>Pause Live Course Disclaimer</span>
                     </div>
-                    <ul className="space-y-1.5 text-[11px] text-rose-700 font-semibold list-disc list-inside leading-relaxed">
-                      <li>Your course validity will be frozen.</li>
-                      <li>You will lose access to all live classes conducted during the pause period.</li>
-                      <li>Missed live classes will not be rescheduled.</li>
-                      <li>If recordings are available as per your plan, you can watch them after resuming. Otherwise, missed content cannot be recovered.</li>
+	                    <ul className="space-y-1.5 text-[11px] text-rose-700 font-semibold list-disc list-inside leading-relaxed">
+	                      <li>Your course validity will be frozen.</li>
+	                      <li>You can pause a course maximum 3 times.</li>
+	                      <li>Pause duration options are 7, 14, 21, and 28 days.</li>
+	                      <li>You can resume manually only after 7 days.</li>
+	                      <li>You will lose access to all live classes conducted during the pause period.</li>
+	                      <li>Missed live classes will not be rescheduled.</li>
+	                      <li>If recordings are available as per your plan, you can watch them after resuming. Otherwise, missed content cannot be recovered.</li>
                     </ul>
                     <label className="flex items-start gap-2.5 pt-1.5 border-t border-rose-200/50 cursor-pointer">
                       <input
@@ -632,10 +707,12 @@ export default function StudentCourses() {
                       <Clock size={16} className="text-amber-600 shrink-0" />
                       <span>Pause Course Details</span>
                     </div>
-                    <ul className="space-y-1 text-[11px] text-amber-700 font-semibold list-disc list-inside leading-relaxed">
-                      <li>Your course validity will be frozen during this period.</li>
-                      <li>You cannot access lessons, tests, or doubts while paused.</li>
-                      <li>You can resume manually anytime after 7 days.</li>
+	                    <ul className="space-y-1 text-[11px] text-amber-700 font-semibold list-disc list-inside leading-relaxed">
+	                      <li>Your course validity will be frozen during this period.</li>
+	                      <li>You can pause a course maximum 3 times.</li>
+	                      <li>Pause duration options are 7, 14, 21, and 28 days.</li>
+	                      <li>You cannot access lessons, tests, or doubts while paused.</li>
+	                      <li>You can resume manually anytime after 7 days.</li>
                     </ul>
                   </div>
                 )}

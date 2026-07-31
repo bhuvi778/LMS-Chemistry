@@ -8,13 +8,14 @@ import { playAnswerSound } from '../utils/audio.js';
 import {
   BookOpen, GraduationCap, Coins, Flame, Video, ExternalLink,
   Calendar, Clock, ArrowRight, Play, ChevronRight, Bell, Zap,
-  TrendingUp, Users, Award, Target, CheckCircle, FileText, ListTodo,
-  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Lock
+  TrendingUp, Users, Award, Target, CheckCircle, FileText, ListTodo, ClipboardList,
+  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu
 } from 'lucide-react';
 
 export default function Dashboard() {
   const { user } = useAuth();
   const [enrollments, setEnrollments] = useState([]);
+  const [testSeriesEnrollments, setTestSeriesEnrollments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [liveClasses, setLiveClasses] = useState({ ongoing: [], upcoming: [] });
   const [notifications, setNotifications] = useState([]);
@@ -23,11 +24,19 @@ export default function Dashboard() {
   const [dailyTargets, setDailyTargets] = useState([]);
   const [practiceTargets, setPracticeTargets] = useState([]);
   const [practiceTargetsLoading, setPracticeTargetsLoading] = useState(true);
+  const [dailyPracticeProgress, setDailyPracticeProgress] = useState({ completedQuestions: 0, attemptsCount: 0 });
   const [timers, setTimers] = useState({});
   const [dailyTestSession, setDailyTestSession] = useState(null);
   const [dailyTestLoadingId, setDailyTestLoadingId] = useState(null);
   const [dailyTestSubmitting, setDailyTestSubmitting] = useState(false);
   const [answerEffect, setAnswerEffect] = useState(null);
+  const [dailyPaletteOpen, setDailyPaletteOpen] = useState(false);
+  const [goalModalOpen, setGoalModalOpen] = useState(false);
+  const [studentDailyGoal, setStudentDailyGoal] = useState(() => {
+    const savedGoal = Number(localStorage.getItem('aceDailyGoalQs'));
+    return Number.isFinite(savedGoal) && savedGoal > 0 ? savedGoal : 10;
+  });
+  const [goalDraft, setGoalDraft] = useState(studentDailyGoal);
 
   const loadNotifications = () => {
     api.get('/notifications').then(r => {
@@ -42,6 +51,12 @@ export default function Dashboard() {
       .then(r => setPracticeTargets(r.data || []))
       .catch(() => setPracticeTargets([]))
       .finally(() => setPracticeTargetsLoading(false));
+  };
+
+  const loadDailyPracticeProgress = () => {
+    api.get('/tests/attempts/daily-progress')
+      .then(({ data }) => setDailyPracticeProgress(data || { completedQuestions: 0, attemptsCount: 0 }))
+      .catch(() => setDailyPracticeProgress({ completedQuestions: 0, attemptsCount: 0 }));
   };
   const handleNotifClick = async (n) => {
     if (!n.read) {
@@ -60,13 +75,56 @@ export default function Dashboard() {
     return new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' });
   };
 
+  const normalizeTextValue = (value) => (typeof value === 'string' ? value.trim() : '');
+
+  const extractMetaFromQuestions = (questions = []) => {
+    for (const question of questions) {
+      const chapter = normalizeTextValue(question?.chapter);
+      const topic = normalizeTextValue(question?.topic);
+      if (chapter || topic) return { chapter, topic };
+    }
+    return { chapter: '', topic: '' };
+  };
+
+  const resolveDailyTargetMeta = (target = {}) => {
+    const chapter = normalizeTextValue(target.chapter);
+    const topic = normalizeTextValue(target.topic);
+    if (chapter || topic) return { chapter, topic };
+
+    const directFallback = extractMetaFromQuestions(target?.test?.questions || []);
+    const seriesFallback = extractMetaFromQuestions(
+      (target?.testSeries?.tests || []).flatMap((item) => item?.test?.questions || [])
+    );
+
+    return {
+      chapter: directFallback.chapter || seriesFallback.chapter,
+      topic: directFallback.topic || seriesFallback.topic,
+    };
+  };
+
   useEffect(() => {
-    api.get('/enroll/me').then(r => setEnrollments((r.data || []).filter(e => !e.course?.isPowerCourse))).finally(() => setLoading(false));
+    api.get('/enroll/me')
+      .then(r => setEnrollments(r.data || []))
+      .finally(() => setLoading(false));
+    api.get('/enroll/test-series/me')
+      .then(r => setTestSeriesEnrollments(r.data || []))
+      .catch(() => setTestSeriesEnrollments([]));
     api.get('/admin/live-classes/all').then(r => setLiveClasses(r.data)).catch(() => {});
     api.get('/exam-countdown/active').then(r => setCountdowns(r.data || [])).catch(() => {});
     api.get('/power-courses/daily-targets').then(r => setDailyTargets(r.data || [])).catch(() => {});
     loadPracticeTargets();
+    loadDailyPracticeProgress();
     loadNotifications();
+  }, []);
+
+  useEffect(() => {
+    const refreshTimer = setInterval(loadPracticeTargets, 60 * 1000);
+    return () => clearInterval(refreshTimer);
+  }, []);
+
+  useEffect(() => {
+    const refreshTimer = setInterval(loadDailyPracticeProgress, 60 * 1000);
+    return () => clearInterval(refreshTimer);
   }, []);
 
   useEffect(() => {
@@ -116,12 +174,14 @@ export default function Dashboard() {
   const now = new Date();
   const hour = now.getHours();
   const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
-  const averageCourseProgress = enrollments.length
-    ? Math.round(enrollments.reduce((sum, enrollment) => sum + (enrollment.progress || 0), 0) / enrollments.length)
+  const courseEnrollments = enrollments.filter((enrollment) => !enrollment.course?.isPowerCourse);
+  const powerBatchEnrollments = enrollments.filter((enrollment) => enrollment.course?.isPowerCourse);
+  const averageCourseProgress = courseEnrollments.length
+    ? Math.round(courseEnrollments.reduce((sum, enrollment) => sum + (enrollment.progress || 0), 0) / courseEnrollments.length)
     : 0;
 
   const stats = [
-    { icon: BookOpen, label: 'Enrolled Courses', value: enrollments.length, color: 'from-violet-500 to-purple-600', bg: 'bg-violet-50', text: 'text-violet-600' },
+    { icon: BookOpen, label: 'Enrolled Courses', value: courseEnrollments.length, color: 'from-violet-500 to-purple-600', bg: 'bg-violet-50', text: 'text-violet-600' },
     { icon: Flame, label: 'Day Streak', value: user?.streak || 0, color: 'from-amber-500 to-orange-600', bg: 'bg-amber-50', text: 'text-amber-600' },
     { icon: Coins, label: 'Ace Coins', value: user?.coins || 0, color: 'from-yellow-400 to-amber-500', bg: 'bg-yellow-50', text: 'text-yellow-600' },
     { icon: TrendingUp, label: 'Average Progress', value: `${averageCourseProgress}%`, color: 'from-emerald-500 to-teal-600', bg: 'bg-emerald-50', text: 'text-emerald-600' },
@@ -129,7 +189,9 @@ export default function Dashboard() {
 
   const quickLinks = [
     { to: '/student/courses', label: 'My Courses', icon: BookOpen, color: 'from-brand-500 to-indigo-600', desc: 'Continue learning' },
-    { to: '/student/practice', label: 'Practice Tests', icon: Award, color: 'from-emerald-500 to-teal-600', desc: 'Test your skills' },
+    { to: '/student/power-batch', label: 'Power Batch', icon: Rocket, color: 'from-fuchsia-500 to-purple-600', desc: `${powerBatchEnrollments.length} enrolled` },
+    { to: '/student/test-series', label: 'Test Series', icon: ClipboardList, color: 'from-emerald-500 to-teal-600', desc: `${testSeriesEnrollments.length} enrolled` },
+    { to: '/student/practice', label: 'Practice Tests', icon: Award, color: 'from-cyan-500 to-blue-600', desc: 'Test your skills' },
     { to: '/student/streak', label: 'Daily Streak', icon: Flame, color: 'from-amber-500 to-orange-600', desc: 'Maintain your streak' },
     { to: '/student/wallet', label: 'Ace Coins', icon: Coins, color: 'from-yellow-400 to-amber-500', desc: 'Earn & redeem rewards' },
     { to: '/student/refer', label: 'Refer & Earn', icon: Users, color: 'from-rose-500 to-pink-600', desc: 'Invite friends for coins' },
@@ -145,12 +207,21 @@ export default function Dashboard() {
   const isPracticeTargetLocked = (target) => target.isUpcoming || target.cycleInfo?.isVisibleToday === false;
   const todayPracticeTargets = practiceTargets.filter((target) => !isPracticeTargetLocked(target));
   const completedPracticeTargets = todayPracticeTargets.filter((target) => target.isCompleted).length;
-  const dailyGoalTotal = todayPracticeTargets.reduce((sum, target) => sum + (target.progress?.totalQuestions || target.questionsTarget || target.test?.questions?.length || 10), 0);
-  const dailyGoalDone = todayPracticeTargets.reduce((sum, target) => {
-    const total = target.questionsTarget || target.progress?.totalQuestions || target.test?.questions?.length || 10;
-    return sum + (target.isCompleted ? total : Math.min(total, target.progress?.answeredCount || 0));
-  }, 0);
+  const upcomingPracticeTargets = practiceTargets.filter((target) => isPracticeTargetLocked(target));
+  const nextPracticeTarget = [...upcomingPracticeTargets]
+    .sort((left, right) => new Date(left.cycleInfo?.effectiveStartDate || left.startDate || 0) - new Date(right.cycleInfo?.effectiveStartDate || right.startDate || 0))[0];
+  const nextPracticeTargetMeta = nextPracticeTarget ? resolveDailyTargetMeta(nextPracticeTarget) : { chapter: '', topic: '' };
+  // Daily Goal is the student's independent Practice question goal. It must
+  // never read Daily Target progress; Daily Target has its own section below.
+  const dailyGoalTotal = Math.max(1, studentDailyGoal || 10);
+  const dailyGoalDone = Math.min(
+    dailyGoalTotal,
+    Math.max(0, Number(dailyPracticeProgress.completedQuestions) || 0),
+  );
   const dailyGoalPercent = dailyGoalTotal ? Math.round((dailyGoalDone / dailyGoalTotal) * 100) : 0;
+  const displayDailyGoalTotal = dailyGoalTotal;
+  const displayDailyGoalDone = dailyGoalDone;
+  const displayDailyGoalPercent = Math.min(100, Math.round((displayDailyGoalDone / displayDailyGoalTotal) * 100));
   const dailyGoalMilestones = [
     { at: 0, Icon: Footprints },
     { at: 25, Icon: Play },
@@ -158,16 +229,40 @@ export default function Dashboard() {
     { at: 75, Icon: Zap },
     { at: 100, Icon: Flag },
   ];
-  const activePracticeTarget = todayPracticeTargets.find((target) => !target.isCompleted) || todayPracticeTargets[0];
-  const upcomingPracticeTargets = practiceTargets.filter((target) => isPracticeTargetLocked(target));
+  const formatDailyTargetDateTime = (value, options = {}) => (
+    value
+      ? new Date(value).toLocaleString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZone: 'Asia/Kolkata',
+        ...options,
+      })
+      : 'Not scheduled'
+  );
+  const formatDailyTargetDate = (value) => (
+    value
+      ? new Date(value).toLocaleDateString('en-IN', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'Asia/Kolkata',
+      })
+      : 'Not scheduled'
+  );
+  const nextTargetDay = nextPracticeTarget?.dayNumber || nextPracticeTarget?.cycleInfo?.cycleDayNumber || 1;
+  const nextTargetStart = nextPracticeTarget?.cycleInfo?.effectiveStartDate || nextPracticeTarget?.startDate;
+  const nextTargetEnd = nextPracticeTarget?.cycleInfo?.effectiveEndDate || nextPracticeTarget?.endDate;
   const dashboardHighlights = [
     {
       label: 'Daily Goal',
-      value: `${dailyGoalDone}/${dailyGoalTotal || 0}`,
-      meta: dailyGoalTotal ? `${dailyGoalPercent}% attempted today` : 'No target for today',
+      value: `${displayDailyGoalDone}/${displayDailyGoalTotal}`,
+      meta: `${displayDailyGoalPercent}% attempted today`,
       icon: Target,
       tone: 'bg-sky-50 text-sky-700 border-sky-100',
-      action: activePracticeTarget ? 'Start' : '',
+      to: '/student/practice',
     },
     {
       label: 'Next Live Class',
@@ -180,7 +275,7 @@ export default function Dashboard() {
     {
       label: 'Course Progress',
       value: `${averageCourseProgress}%`,
-      meta: `${enrollments.length} enrolled course${enrollments.length === 1 ? '' : 's'}`,
+      meta: `${courseEnrollments.length} enrolled course${courseEnrollments.length === 1 ? '' : 's'}`,
       icon: BookOpen,
       tone: 'bg-violet-50 text-violet-700 border-violet-100',
       to: '/student/courses',
@@ -255,6 +350,7 @@ export default function Dashboard() {
         startedAt: null,
         result: null,
       });
+      setDailyPaletteOpen(false);
     } catch (err) {
       toast.error(err.message || 'Failed to start daily target');
     } finally {
@@ -369,6 +465,7 @@ export default function Dashboard() {
           timeTakenSecs: Math.round((Date.now() - (prev.startedAt || Date.now())) / 1000),
         },
       } : null);
+      setDailyPaletteOpen(false);
       toast.success('Practice submitted. Result is ready.');
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Failed to submit daily target');
@@ -380,31 +477,31 @@ export default function Dashboard() {
   return (
     <div className="space-y-7">
       {/* Welcome Header */}
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-slate-950 text-white shadow-sm">
+      <div className="overflow-hidden rounded-3xl border border-brand-200/60 bg-gradient-brand text-white shadow-soft">
         <div className="flex flex-col gap-5 p-5 sm:p-6 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <p className="mb-1 text-xs font-black uppercase tracking-[0.22em] text-sky-300">{greeting}</p>
+            <p className="mb-1 text-xs font-black uppercase tracking-[0.22em] text-sky-100">{greeting}</p>
             <h1 className="font-display text-2xl font-extrabold leading-tight sm:text-3xl">
               {user?.name?.split(' ')[0] || 'Student'} Dashboard
             </h1>
-            <p className="mt-2 text-sm font-semibold text-slate-300">
+            <p className="mt-2 text-sm font-semibold text-white/85">
               Student ID: <span className="rounded-lg bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-white">{user?.studentId || 'N/A'}</span>
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black">
+              <div className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-3 py-2 text-xs font-black shadow-sm">
                 <Flame size={15} className="text-amber-300" /> {user?.streak || 0} Day Streak
               </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black">
+              <div className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-3 py-2 text-xs font-black shadow-sm">
                 <Coins size={15} className="text-yellow-300" /> {user?.coins || 0} Coins
               </div>
-              <div className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/10 px-3 py-2 text-xs font-black">
-                <BookOpen size={15} className="text-sky-300" /> {enrollments.length} Courses
+              <div className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-3 py-2 text-xs font-black shadow-sm">
+                <BookOpen size={15} className="text-cyan-200" /> {courseEnrollments.length} Courses
               </div>
             </div>
           </div>
           <Link
             to="/student/courses"
-            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-slate-950 shadow-sm transition hover:bg-sky-50 sm:w-auto"
+            className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-white px-5 py-3 text-sm font-black text-brand-700 shadow-sm transition hover:bg-sky-50 sm:w-auto"
           >
             <Play size={15} fill="currentColor" /> Continue Learning
           </Link>
@@ -412,37 +509,30 @@ export default function Dashboard() {
       </div>
 
       {/* Today Overview */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
         {dashboardHighlights.map((item) => {
           const content = (
-            <div className={`h-full rounded-2xl border bg-white p-4 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${item.tone}`}>
-              <div className="flex items-start justify-between gap-3">
+            <div className={`h-full rounded-2xl border bg-white p-3 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md sm:p-4 ${item.tone}`}>
+              <div className="flex items-start justify-between gap-2 sm:gap-3">
                 <div className="min-w-0">
-                  <div className="text-[10px] font-black uppercase tracking-wide opacity-70">{item.label}</div>
-                  <div className="mt-1 text-2xl font-black leading-tight">{item.value}</div>
-                  <div className="mt-1 line-clamp-1 text-xs font-bold opacity-75">{item.meta}</div>
+                  <div className="text-[9px] font-black uppercase tracking-wide opacity-70 sm:text-[10px]">{item.label}</div>
+                  <div className="mt-1 text-xl font-black leading-tight sm:text-2xl">{item.value}</div>
+                  <div className="mt-1 line-clamp-2 text-[10px] font-bold leading-snug opacity-75 sm:line-clamp-1 sm:text-xs">{item.meta}</div>
                 </div>
-                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/70">
-                  <item.icon size={18} />
+                <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/70 sm:h-10 sm:w-10">
+                  <item.icon size={16} className="sm:h-[18px] sm:w-[18px]" />
                 </div>
               </div>
               {item.label === 'Daily Goal' && dailyGoalTotal > 0 && (
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/80">
+                <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/80 sm:mt-3">
                   <div className="h-full rounded-full bg-current transition-all" style={{ width: `${dailyGoalPercent}%` }} />
                 </div>
               )}
             </div>
           );
 
-          if (item.label === 'Daily Goal' && activePracticeTarget) {
-            return (
-              <button key={item.label} type="button" onClick={() => startDailyTargetTest(activePracticeTarget)} className="text-left">
-                {content}
-              </button>
-            );
-          }
           if (item.to) {
-            return <Link key={item.label} to={item.to}>{content}</Link>;
+            return <Link key={item.label} to={item.to} className="block text-left">{content}</Link>;
           }
           return <div key={item.label}>{content}</div>;
         })}
@@ -582,7 +672,7 @@ export default function Dashboard() {
                 <p className="mt-1 text-xs font-semibold text-slate-500">
                   {practiceTargetsLoading
                     ? 'Loading your targets...'
-                    : `${completedPracticeTargets}/${todayPracticeTargets.length || 0} completed today. ${upcomingPracticeTargets.length} upcoming locked.`}
+                    : `${completedPracticeTargets}/${todayPracticeTargets.length || 0} completed today. ${upcomingPracticeTargets.length ? 'Upcoming target scheduled.' : 'No upcoming target.'}`}
                 </p>
               </div>
               <div className="rounded-2xl border border-slate-100 bg-white p-3 shadow-sm sm:min-w-[190px]">
@@ -625,21 +715,23 @@ export default function Dashboard() {
                 </div>
                 <h3 className="mt-3 text-sm font-black text-slate-900">No Daily Target scheduled</h3>
                 <p className="mx-auto mt-1 max-w-md text-xs font-semibold leading-relaxed text-slate-500">
-                  When admin creates today or upcoming practice targets, they will appear here with locked and progress states.
+                  When admin creates today or upcoming practice targets, they will appear here with today's progress and upcoming target.
                 </p>
               </div>
             )}
-            {!practiceTargetsLoading && practiceTargets.map((target, idx) => {
-              const isUpcoming = target.isUpcoming || target.cycleInfo?.isVisibleToday === false;
+            {!practiceTargetsLoading && todayPracticeTargets.map((target, idx) => {
               const targetTotal = target.progress?.totalQuestions || target.questionsTarget || target.test?.questions?.length || 10;
               const answeredCount = target.isCompleted ? targetTotal : Math.min(targetTotal, target.progress?.answeredCount || 0);
               const progressPercent = target.isCompleted ? 100 : Math.min(100, target.progress?.progressPercent || (targetTotal ? Math.round((answeredCount / targetTotal) * 100) : 0));
-              const isInProgress = !isUpcoming && !target.isCompleted && answeredCount > 0;
-              const isDarkCard = isUpcoming || idx % 2 === 1;
+              const isInProgress = !target.isCompleted && answeredCount > 0;
+              const isDarkCard = idx % 2 === 1;
+              const resolvedMeta = resolveDailyTargetMeta(target);
+              const targetChapter = resolvedMeta.chapter || 'Not specified';
+              const targetTopic = resolvedMeta.topic || 'Not specified';
               const cardShell = isDarkCard
                 ? 'border-indigo-900/10 bg-gradient-to-br from-[#312b70] via-[#28245f] to-[#1e1b4b] text-white shadow-indigo-900/15'
                 : 'border-red-100 bg-gradient-to-br from-[#ff5b5f] via-[#f9464f] to-[#ef4444] text-white shadow-red-500/20';
-              const progressWidth = isUpcoming ? 0 : progressPercent;
+              const progressWidth = progressPercent;
               return (
                 <div key={target._id} className={`min-w-[292px] max-w-[292px] rounded-2xl border p-3 shadow-lg transition hover:-translate-y-0.5 hover:shadow-xl sm:min-w-[360px] sm:max-w-[360px] ${cardShell}`}>
                   <div className="relative min-h-[300px] overflow-hidden rounded-xl p-4">
@@ -656,16 +748,12 @@ export default function Dashboard() {
                         <Calendar size={17} />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-black text-white">{isUpcoming ? 'Next Topic' : "Today's Topic"}</div>
+                        <div className="text-xs font-black text-white">Today's Target</div>
                         <div className="mt-0.5 text-[10px] font-bold text-white/70">
-                          {new Date(target.startDate || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
+                          {new Date(target.cycleInfo?.effectiveStartDate || target.startDate || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })}
                         </div>
                       </div>
-                      {isUpcoming ? (
-                        <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[10px] font-black text-white ring-1 ring-white/20">
-                          <Lock size={11} /> {target.cycleInfo?.daysUntilNext || 1}d
-                        </span>
-                      ) : target.isCompleted ? (
+                      {target.isCompleted ? (
                         <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-300/95 px-2 py-1 text-[10px] font-black text-emerald-950">
                           <CheckCircle size={11} /> Done
                         </span>
@@ -683,8 +771,19 @@ export default function Dashboard() {
                       </p>
                     </div>
 
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-white/10 bg-white/10 px-3 py-2">
+                        <div className="text-[9px] font-black uppercase tracking-wide text-white/50">Chapter</div>
+                        <div className="mt-1 line-clamp-2 text-[11px] font-black text-white">{targetChapter}</div>
+                      </div>
+                      <div className="rounded-xl border border-white/10 bg-white/10 px-3 py-2">
+                        <div className="text-[9px] font-black uppercase tracking-wide text-white/50">Topic</div>
+                        <div className="mt-1 line-clamp-2 text-[11px] font-black text-white">{targetTopic}</div>
+                      </div>
+                    </div>
+
                     <div className="mt-3 flex items-center justify-between gap-2 text-[11px] font-black text-white">
-                      <span>{target.durationMins || 10} Min Practice</span>
+                      <span>{target.durationMins || 5} Min Practice</span>
                       <span>{answeredCount}/{targetTotal} Qs</span>
                     </div>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/75">
@@ -705,20 +804,14 @@ export default function Dashboard() {
                       <button
                         type="button"
                         onClick={() => startDailyTargetTest(target)}
-                        disabled={dailyTestLoadingId === target._id || isUpcoming}
+                        disabled={dailyTestLoadingId === target._id}
                         className={`inline-flex w-full items-center justify-center gap-1.5 rounded-full px-4 py-3.5 text-xs font-black shadow-sm transition disabled:cursor-not-allowed ${
-                          isUpcoming
-                            ? 'border border-white/70 bg-transparent text-white'
-                            : 'bg-white text-slate-800 hover:bg-amber-50'
+                          'bg-white text-slate-800 hover:bg-amber-50'
                         }`}
                       >
                         {dailyTestLoadingId === target._id ? (
                           <>
                             <Loader2 size={13} className="animate-spin" /> Opening...
-                          </>
-                        ) : isUpcoming ? (
-                          <>
-                            <Lock size={13} /> Locked
                           </>
                         ) : (
                           <>
@@ -731,85 +824,111 @@ export default function Dashboard() {
                   </div>
 
                   <div className="pt-2 text-center text-[9px] font-bold text-white/65">
-                    {isUpcoming ? `Unlocks on ${new Date(target.startDate || Date.now()).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: 'Asia/Kolkata' })}.` : target.isCompleted ? 'Completed. You can revise it again.' : isInProgress ? 'Your attempt progress is being saved.' : 'Practice mode gives instant answers.'}
+                    {target.isCompleted ? 'Completed. You can revise it again.' : isInProgress ? 'Your attempt progress is being saved.' : 'Practice mode gives instant answers.'}
                   </div>
                 </div>
               );
             })}
-            {!practiceTargetsLoading && practiceTargets.length > 0 && (
-            <div className="min-w-[272px] max-w-[272px] rounded-2xl border border-dashed border-teal-200 bg-gradient-to-br from-teal-50 via-white to-amber-50 p-3 shadow-sm sm:min-w-[330px] sm:max-w-[330px]">
-              <div className="flex h-full min-h-[322px] flex-col justify-between rounded-xl bg-white/75 p-3">
-                <div>
-                  <div className="flex items-start gap-3">
-                    <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-amber-100 text-amber-700">
-                      <Clock size={17} />
+            {!practiceTargetsLoading && nextPracticeTarget && (
+              <div className="min-w-[292px] max-w-[292px] rounded-2xl border border-indigo-900/10 bg-gradient-to-br from-[#312b70] via-[#28245f] to-[#1e1b4b] p-3 text-white shadow-lg sm:min-w-[360px] sm:max-w-[360px]">
+                <div className="relative flex min-h-[300px] flex-col justify-between overflow-hidden rounded-xl p-4">
+                  <Rocket size={70} strokeWidth={1.2} className="pointer-events-none absolute bottom-8 right-5 opacity-30" />
+                  <div>
+                    <div className="flex items-start gap-3">
+                      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/15 text-white ring-1 ring-white/20">
+                        <Calendar size={18} />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white">Upcoming Target</div>
+                        <div className="mt-0.5 text-[10px] font-bold text-white/70">
+                          {formatDailyTargetDate(nextTargetStart)}
+                        </div>
+                      </div>
+                      <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2 py-1 text-[10px] font-black text-white ring-1 ring-white/20">
+                        Day {nextTargetDay}
+                      </span>
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-xs font-black text-slate-900">More Upcoming Soon</div>
-                      <div className="mt-0.5 text-[10px] font-bold text-slate-400">Next practice slot</div>
+
+                    <div className="mt-7 min-h-[76px]">
+                      <h3 className="line-clamp-2 text-base font-black leading-snug text-white">{nextPracticeTarget.title}</h3>
+                      <p className="mt-1 line-clamp-2 text-xs font-semibold leading-relaxed text-white/75">
+                        {nextPracticeTarget.description || 'Daily practice questions'}
+                      </p>
                     </div>
-                    <span className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full bg-teal-100 px-2 py-1 text-[10px] font-black text-teal-700">
-                      Soon
-                    </span>
+
+                    <div className="mt-3 grid grid-cols-2 gap-2">
+                      <div className="rounded-xl border border-white/10 bg-white/10 px-3 py-2">
+                        <div className="text-[9px] font-black uppercase tracking-wide text-white/50">Chapter</div>
+                        <div className="mt-1 line-clamp-2 text-[11px] font-black text-white">{nextPracticeTargetMeta.chapter || 'Not specified'}</div>
+                      </div>
+                      <div className="rounded-xl border border-white/10 bg-white/10 px-3 py-2">
+                        <div className="text-[9px] font-black uppercase tracking-wide text-white/50">Topic</div>
+                        <div className="mt-1 line-clamp-2 text-[11px] font-black text-white">{nextPracticeTargetMeta.topic || 'Not specified'}</div>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 space-y-1 text-[10px] font-bold text-white/75">
+                      <div><span className="text-white/50">Activates:</span> {formatDailyTargetDateTime(nextTargetStart)}</div>
+                      <div><span className="text-white/50">Disappears:</span> {formatDailyTargetDateTime(nextTargetEnd)}</div>
+                    </div>
                   </div>
 
-                  <div className="mt-6 min-h-[70px]">
-                    <h3 className="text-sm font-black leading-snug text-slate-900">More practice targets are coming.</h3>
-                    <p className="mt-1 text-xs font-semibold leading-relaxed text-slate-500">
-                      New daily topics will show here as soon as they are scheduled.
-                    </p>
-                  </div>
-
-                  <div className="mt-3 flex items-center justify-between gap-2 text-[11px] font-black text-slate-600">
-                    <span>Fresh Topic</span>
-                    <span>Coming</span>
-                  </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full w-1/3 rounded-full bg-amber-400" />
-                  </div>
-                </div>
-
-                <div>
-                  <button
-                    type="button"
-                    disabled
-                    className="mt-6 inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-xl bg-slate-200 px-4 py-3 text-xs font-black text-slate-500"
-                  >
-                    <Clock size={13} /> Coming Soon
-                  </button>
-                  <div className="pt-2 text-center text-[9px] font-bold text-slate-400">
-                    Stay ready for the next practice session.
+                  <div>
+                    <button
+                      type="button"
+                      disabled
+                      className="mt-5 inline-flex w-full cursor-not-allowed items-center justify-center gap-1.5 rounded-full border border-white/60 bg-transparent px-4 py-3 text-xs font-black text-white"
+                    >
+                      Get Ready
+                    </button>
+                    <div className="pt-2 text-center text-[9px] font-bold text-white/55">
+                      It will activate automatically at 6:00 AM and end at 5:59 AM next day.
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
             )}
             </div>
 
-          <div className="border-t border-slate-100 bg-white px-4 pb-5 sm:px-5">
-            <div className="rounded-2xl border border-sky-100 bg-white p-4 shadow-sm">
-              <div className="mb-5 flex items-center justify-between gap-3">
-                <h3 className="text-xl font-black text-slate-900 sm:text-2xl">
-                  Your Daily Goal <span className="text-sky-500">({dailyGoalDone}/{dailyGoalTotal || 0} Qs)</span>
-                </h3>
-                <button
-                  className="grid h-10 w-10 place-items-center rounded-full border-2 border-slate-800 text-slate-800 transition disabled:cursor-not-allowed disabled:border-slate-200 disabled:text-slate-300"
-                  type="button"
-                  disabled={!activePracticeTarget}
-                  onClick={() => activePracticeTarget && startDailyTargetTest(activePracticeTarget)}
+          <div className="border-t border-slate-100 bg-white px-3 pb-4 sm:px-5 sm:pb-5">
+            <div className="rounded-2xl border border-sky-100 bg-white p-3 shadow-sm sm:p-4">
+              <div className="mb-3 flex items-start justify-between gap-3 sm:mb-5 sm:items-center">
+                <div className="min-w-0">
+                  <h3 className="text-base font-black text-slate-900 sm:text-2xl">
+                    Your Daily Goal <span className="text-sky-500">({displayDailyGoalDone}/{displayDailyGoalTotal} Qs)</span>
+                  </h3>
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-black sm:text-xs">
+                    <span className="rounded-full bg-amber-50 px-2 py-1 text-amber-700">🔥 {user?.streak || 0} Day Streak</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGoalDraft(displayDailyGoalTotal);
+                        setGoalModalOpen(true);
+                      }}
+                      className="rounded-full bg-sky-50 px-2 py-1 text-sky-700 hover:bg-sky-100"
+                    >
+                      Edit Goal
+                    </button>
+                  </div>
+                </div>
+                <Link
+                  to="/student/practice"
+                  aria-label="Open practice tests"
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-sky-600 px-3 text-xs font-black text-white shadow-sm transition hover:bg-sky-700 sm:h-10 sm:px-4"
                 >
-                  <ArrowRight size={20} />
-                </button>
+                  Practice <ArrowRight size={15} />
+                </Link>
               </div>
-              <div className="relative px-4 pb-2">
-                <div className="absolute left-9 right-9 top-7 h-2 rounded-full bg-slate-100" />
-                <div className="absolute left-9 top-7 h-2 rounded-full bg-sky-400 transition-all" style={{ width: `calc((100% - 4.5rem) * ${dailyGoalPercent / 100})` }} />
+              <div className="relative px-1 pb-1 sm:px-4 sm:pb-2">
+                <div className="absolute left-5 right-5 top-5 h-1.5 overflow-hidden rounded-full bg-slate-100 sm:left-9 sm:right-9 sm:top-7 sm:h-2">
+                  <div className="h-full rounded-full bg-sky-400 transition-all" style={{ width: `${displayDailyGoalPercent}%` }} />
+                </div>
                 <div className="relative z-10 flex items-center justify-between">
                   {dailyGoalMilestones.map(({ at, Icon }) => {
-                    const active = dailyGoalTotal > 0 && dailyGoalPercent >= at;
+                    const active = displayDailyGoalPercent >= at;
                     return (
-                      <div key={at} className={`grid h-14 w-14 place-items-center rounded-full border-4 border-white shadow-sm ${active ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
-                        <Icon size={24} />
+                      <div key={at} className={`grid h-9 w-9 place-items-center rounded-full border-[3px] border-white shadow-sm sm:h-14 sm:w-14 sm:border-4 ${active ? 'bg-sky-500 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                        <Icon size={18} className="sm:h-6 sm:w-6" />
                       </div>
                     );
                   })}
@@ -818,6 +937,69 @@ export default function Dashboard() {
             </div>
           </div>
       </div>
+
+      {goalModalOpen && createPortal((
+        <div className="fixed inset-0 z-[9998] flex items-center justify-center bg-slate-900/55 p-4">
+          <div className="w-full max-w-sm rounded-3xl bg-white p-5 text-center shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setGoalModalOpen(false)}
+              className="ml-auto grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              aria-label="Close"
+            >
+              <X size={20} />
+            </button>
+            <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-sky-50 text-sky-600">
+              <Target size={22} />
+            </div>
+            <h2 className="mt-3 text-xl font-black text-slate-900">Update Your Daily Goal</h2>
+            <p className="mt-1 text-sm font-semibold text-slate-500">Select the number of questions you want to solve daily.</p>
+            <div className="mt-5 grid grid-cols-5 gap-2">
+              {[10, 15, 20, 30].map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setGoalDraft(value)}
+                  className={`rounded-xl border px-2 py-3 text-sm font-black transition ${Number(goalDraft) === value ? 'border-sky-500 bg-sky-500 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-sky-200'}`}
+                >
+                  {value}
+                </button>
+              ))}
+              <input
+                type="number"
+                min="1"
+                max="200"
+                value={goalDraft}
+                onChange={(e) => setGoalDraft(Number(e.target.value) || 1)}
+                className="rounded-xl border border-slate-200 px-2 py-3 text-center text-sm font-black text-slate-700 outline-none focus:border-sky-400"
+                aria-label="Custom daily goal"
+              />
+            </div>
+            <div className="mt-5 grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => setGoalModalOpen(false)}
+                className="rounded-2xl bg-slate-100 px-4 py-3 text-sm font-black text-slate-500 hover:bg-slate-200"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const nextGoal = Math.max(1, Math.min(200, Number(goalDraft) || 10));
+                  localStorage.setItem('aceDailyGoalQs', String(nextGoal));
+                  setStudentDailyGoal(nextGoal);
+                  setGoalDraft(nextGoal);
+                  setGoalModalOpen(false);
+                }}
+                className="rounded-2xl bg-sky-500 px-4 py-3 text-sm font-black text-white shadow-lg shadow-sky-500/20 hover:bg-sky-600"
+              >
+                Update Goal
+              </button>
+            </div>
+          </div>
+        </div>
+      ), document.body)}
 
       {dailyTestSession && createPortal((
         <div className="fixed inset-0 z-[9999] h-screen h-dvh w-screen bg-slate-50 text-slate-900">
@@ -905,15 +1087,24 @@ export default function Dashboard() {
                       >
                         <X size={18} />
                       </button>
-                      <div className="min-w-0 flex-1">
-                        <div className="line-clamp-1 text-sm font-black text-slate-900">{dailyTestSession.target.title}</div>
-                        <div className="mt-0.5 text-[10px] font-black uppercase tracking-wide text-slate-400">
-                          Practice · {answeredCount}/{questions.length} answered · {progress}%
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={submitDailyTargetTest}
+	                      <div className="min-w-0 flex-1">
+	                        <div className="line-clamp-1 text-sm font-black text-slate-900">{dailyTestSession.target.title}</div>
+	                        <div className="mt-0.5 text-[10px] font-black uppercase tracking-wide text-slate-400">
+	                          Practice · {answeredCount}/{questions.length} answered · {progress}%
+	                        </div>
+	                      </div>
+	                      <button
+	                        type="button"
+	                        onClick={() => setDailyPaletteOpen(true)}
+	                        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-50 lg:hidden"
+	                        aria-label="Open question palette"
+	                        title="Open question palette"
+	                      >
+	                        <Menu size={19} />
+	                      </button>
+	                      <button
+	                        type="button"
+	                        onClick={submitDailyTargetTest}
                         disabled={dailyTestSubmitting || answeredCount < questions.length}
                         className="rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-black text-white shadow-sm shadow-teal-600/20 transition hover:bg-teal-500 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
                       >
@@ -1116,20 +1307,45 @@ export default function Dashboard() {
                   })()}
                 </main>
 
-                <aside className="shrink-0 border-t border-slate-200 bg-white p-4 shadow-sm lg:w-72 lg:border-l lg:border-t-0">
-                  <div className="mb-3 hidden lg:block">
-                    <div className="text-sm font-black text-slate-900">Questions</div>
-                    <div className="mt-0.5 text-xs font-semibold text-slate-400">Green is correct, red is wrong</div>
+	                {dailyPaletteOpen && (
+	                  <button
+	                    type="button"
+	                    aria-label="Close question palette"
+	                    onClick={() => setDailyPaletteOpen(false)}
+	                    className="fixed inset-0 z-[10000] bg-slate-950/45 backdrop-blur-[1px] lg:hidden"
+	                  />
+	                )}
+	                <aside className={`${dailyPaletteOpen ? 'fixed inset-y-0 right-0 z-[10001] flex w-[min(88vw,360px)] translate-x-0 flex-col overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-2xl' : 'hidden'} shrink-0 lg:static lg:z-auto lg:flex lg:w-72 lg:translate-x-0 lg:flex-col lg:overflow-y-auto lg:border-l lg:border-t-0 lg:bg-white lg:p-4 lg:shadow-sm`}>
+	                  <div className="mb-3 flex items-start justify-between gap-3 lg:hidden">
+	                    <div>
+	                      <div className="text-sm font-black text-slate-900">Question Palette</div>
+	                      <div className="mt-0.5 text-xs font-semibold text-slate-400">Tap a number to jump</div>
+	                    </div>
+	                    <button
+	                      type="button"
+	                      onClick={() => setDailyPaletteOpen(false)}
+	                      className="grid h-9 w-9 place-items-center rounded-xl bg-slate-100 text-slate-500 transition hover:bg-slate-200 hover:text-slate-700"
+	                      aria-label="Close question palette"
+	                    >
+	                      <X size={18} />
+	                    </button>
+	                  </div>
+	                  <div className="mb-3 hidden lg:block">
+	                    <div className="text-sm font-black text-slate-900">Questions</div>
+	                    <div className="mt-0.5 text-xs font-semibold text-slate-400">Green is correct, red is wrong</div>
                   </div>
                   <div className="grid grid-cols-5 gap-2 lg:grid-cols-4">
                     {(dailyTestSession.test.questions || []).map((question, idx) => {
                       const itemFeedback = dailyTestSession.feedback?.[question._id];
                       return (
-                        <button
-                          key={question._id}
-                          type="button"
-                          onClick={() => setDailyTestSession((prev) => prev ? { ...prev, current: idx } : prev)}
-                          className={`grid h-10 place-items-center rounded-xl text-xs font-black ${
+	                        <button
+	                          key={question._id}
+	                          type="button"
+	                          onClick={() => {
+	                            setDailyTestSession((prev) => prev ? { ...prev, current: idx } : prev);
+	                            setDailyPaletteOpen(false);
+	                          }}
+	                          className={`grid h-10 place-items-center rounded-xl text-xs font-black ${
                             idx === dailyTestSession.current
                               ? 'bg-slate-900 text-white shadow-sm'
                               : itemFeedback?.isCorrect
@@ -1195,6 +1411,27 @@ export default function Dashboard() {
       <div className="grid lg:grid-cols-[1.4fr,1fr] gap-6">
         {/* Enrolled Courses */}
         <div>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="font-display text-lg font-extrabold text-slate-800">My Learning</h2>
+            <span className="text-xs font-semibold text-slate-400">One place for every enrollment</span>
+          </div>
+          <div className="mb-6 grid gap-3 sm:grid-cols-3">
+            <Link to="/student/courses" className="rounded-2xl border border-violet-100 bg-violet-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+              <BookOpen size={19} className="text-violet-600" />
+              <div className="mt-3 text-2xl font-black text-violet-800">{courseEnrollments.length}</div>
+              <div className="text-xs font-bold text-violet-700">Courses</div>
+            </Link>
+            <Link to="/student/power-batch" className="rounded-2xl border border-fuchsia-100 bg-fuchsia-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+              <Rocket size={19} className="text-fuchsia-600" />
+              <div className="mt-3 text-2xl font-black text-fuchsia-800">{powerBatchEnrollments.length}</div>
+              <div className="text-xs font-bold text-fuchsia-700">Power Batch</div>
+            </Link>
+            <Link to="/student/test-series" className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+              <ClipboardList size={19} className="text-emerald-600" />
+              <div className="mt-3 text-2xl font-black text-emerald-800">{testSeriesEnrollments.length}</div>
+              <div className="text-xs font-bold text-emerald-700">Test Series</div>
+            </Link>
+          </div>
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-display font-extrabold text-slate-800 text-lg">My Courses</h2>
             <Link to="/student/courses" className="text-sm text-brand-600 font-bold flex items-center gap-1 hover:underline">
@@ -1216,7 +1453,7 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-          ) : enrollments.length === 0 ? (
+          ) : courseEnrollments.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-100 p-10 text-center shadow-sm">
               <BookOpen size={36} className="mx-auto mb-3 text-slate-300" />
               <p className="text-slate-500 text-sm font-semibold mb-4">No courses enrolled yet</p>
@@ -1226,7 +1463,7 @@ export default function Dashboard() {
             </div>
           ) : (
             <div className="space-y-3">
-              {enrollments.slice(0, 4).map(e => (
+              {courseEnrollments.slice(0, 4).map(e => (
                 <div key={e._id} className="bg-white border border-slate-100 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center gap-4 hover:shadow-md transition-all duration-200 group">
                   <div className="relative shrink-0 w-full sm:w-20 h-32 sm:h-14 overflow-hidden rounded-xl bg-slate-100">
                     <img
@@ -1266,9 +1503,9 @@ export default function Dashboard() {
                   </div>
                 </div>
               ))}
-              {enrollments.length > 4 && (
+              {courseEnrollments.length > 4 && (
                 <Link to="/student/courses" className="w-full flex items-center justify-center gap-2 text-sm text-slate-500 font-semibold hover:text-brand-700 transition py-3 border border-dashed border-slate-200 rounded-2xl hover:border-brand-300">
-                  +{enrollments.length - 4} more courses <ArrowRight size={14} />
+                  +{courseEnrollments.length - 4} more courses <ArrowRight size={14} />
                 </Link>
               )}
             </div>

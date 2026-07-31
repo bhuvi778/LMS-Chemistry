@@ -4,9 +4,16 @@ const dailyTargetSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
     description: { type: String, default: '' },
-    startDate: { type: Date, required: true },
-    endDate: { type: Date, required: true },
-    durationMins: { type: Number, default: 30 },
+    // New Daily Targets use the automatic calendar schedule. These remain
+    // optional so legacy/manual targets continue to work.
+    startDate: { type: Date, default: null },
+    endDate: { type: Date, default: null },
+    autoSchedule: { type: Boolean, default: false },
+    dayNumber: { type: Number, min: 1, default: 1 },
+    scheduleAnchorDate: { type: Date, default: null },
+    chapter: { type: String, default: '', trim: true },
+    topic: { type: String, default: '', trim: true },
+    durationMins: { type: Number, default: 5 },
     questionsTarget: { type: Number, default: 0 },
     coinsReward: { type: Number, default: 0 },
     targetType: {

@@ -15,6 +15,7 @@ import {
   adminRemoveEnrollmentById,
   adminEnrollTestSeries,
   adminRemoveTestSeriesEnrollment,
+  adminRemoveTestSeriesEnrollmentById,
   allEnrollments,
   adminExtendEnrollmentValidity,
   getLiveClasses,
@@ -75,6 +76,7 @@ router.post('/students/:id/enroll', adminEnrollStudent);
 router.delete('/students/:id/enrollments/:enrollmentId', adminRemoveEnrollmentById);
 router.delete('/students/:id/enroll/:courseId', adminRemoveEnrollment);
 router.post('/students/:id/enroll-test-series', adminEnrollTestSeries);
+router.delete('/students/:id/test-series-enrollments/:enrollmentId', adminRemoveTestSeriesEnrollmentById);
 router.delete('/students/:id/enroll-test-series/:seriesId', adminRemoveTestSeriesEnrollment);
 router.delete('/students/:id/sessions', revokeStudentSessions);
 router.delete('/students/:id/sessions/:sessionId', revokeStudentSessionSingle);

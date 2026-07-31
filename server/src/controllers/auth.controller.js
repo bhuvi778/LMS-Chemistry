@@ -18,11 +18,18 @@ const genStudentId = () =>
 /** SHA-256 of the raw JWT to store as session key */
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
 
+// Streak dates are calendar dates for the student, not UTC dates. The app is
+// India-focused, so keeping this in IST prevents a late-night login from
+// being recorded against the previous/next day.
+const dateKeyInIndia = (value = new Date()) => new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata',
+}).format(new Date(value));
+
 const updateUserStreakAndCoins = async (user) => {
   if (user.role !== 'student') return user;
 
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = dateKeyInIndia(now);
 
   const lastLogin = user.lastLoginDate;
   if (!lastLogin) {
@@ -33,11 +40,9 @@ const updateUserStreakAndCoins = async (user) => {
     user.lastLoginDate = now;
     await user.save();
   } else {
-    const lastLoginStr = new Date(lastLogin).toISOString().split('T')[0];
+    const lastLoginStr = dateKeyInIndia(lastLogin);
     if (lastLoginStr !== todayStr) {
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayStr = yesterday.toISOString().split('T')[0];
+      const yesterdayStr = dateKeyInIndia(new Date(now.getTime() - 24 * 60 * 60 * 1000));
 
       if (lastLoginStr === yesterdayStr) {
         user.streak = (user.streak || 0) + 1;
@@ -734,7 +739,7 @@ export const streakPing = asyncHandler(async (req, res) => {
   }
 
   const now = new Date();
-  const todayStr = now.toISOString().split('T')[0];
+  const todayStr = dateKeyInIndia(now);
 
   // Already marked today — return current data without modifying
   if (user.activeDays && user.activeDays.includes(todayStr)) {
@@ -752,11 +757,9 @@ export const streakPing = asyncHandler(async (req, res) => {
     if (!lastLogin) {
       user.streak = 1;
     } else {
-      const lastStr = new Date(lastLogin).toISOString().split('T')[0];
+      const lastStr = dateKeyInIndia(lastLogin);
       if (lastStr !== todayStr) {
-        const yesterday = new Date(now);
-        yesterday.setDate(yesterday.getDate() - 1);
-        const yesterdayStr = yesterday.toISOString().split('T')[0];
+        const yesterdayStr = dateKeyInIndia(new Date(now.getTime() - 24 * 60 * 60 * 1000));
         if (lastStr === yesterdayStr) {
           user.streak = (user.streak || 0) + 1;
           user.coins = (user.coins || 0) + 1;

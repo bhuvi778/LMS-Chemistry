@@ -43,8 +43,8 @@ const testSchema = new mongoose.Schema(
     topics: [{ type: String }], // e.g. ['Organic', 'Inorganic']
     difficulty: {
       type: String,
-      enum: ['basic', 'intermediate', 'advanced'],
-      default: 'intermediate',
+      enum: ['', 'basic', 'intermediate', 'advanced'],
+      default: '',
     },
     durationMins: { type: Number, default: 60 },
     totalMarks: { type: Number, default: 0 }, // computed or set manually
@@ -70,13 +70,14 @@ const testSchema = new mongoose.Schema(
     maxQuestionsToAttempt: { type: Number, default: 0 }, // 0 = no limit (attempt all)
     shuffleQuestions: { type: Boolean, default: false },
     shuffleOptions: { type: Boolean, default: false },
+    resumeOnExit: { type: Boolean, default: false },
     // Status
     isActive: { type: Boolean, default: true },
     isPublished: { type: Boolean, default: true },
     // Test type
     testType: {
       type: String,
-      enum: ['test_series', 'previous_paper', 'quiz', 'live_test', 'infinite_practice'],
+      enum: ['test_series', 'previous_paper', 'quiz', 'live_test', 'infinite_practice', 'loop', 'daily_target'],
       default: 'test_series',
     },
     // Scheduling for live tests

@@ -27,6 +27,16 @@ const formatCurrency = (value = 0) => `₹ ${(value || 0).toLocaleString('en-IN'
 
 const safePercent = (value, max) => `${Math.max(4, ((value || 0) / Math.max(1, max)) * 100)}%`;
 
+const formatTestType = (value = '') => ({
+  test_series: 'Test Series',
+  previous_paper: 'Previous Paper',
+  quiz: 'Quiz',
+  live_test: 'Live Test',
+  infinite_practice: 'Practice Papers',
+  loop: 'Loop',
+  daily_target: 'Daily Target',
+}[value] || value || 'Test Series');
+
 function MetricPill({ label, value, icon: Icon, tone = 'brand' }) {
   const tones = {
     brand: 'bg-brand-50 text-brand-700',
@@ -68,13 +78,15 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState({
     students: 0, courses: 0, powerBatches: 0, allCourses: 0, enrollments: 0,
     courseEnrollments: 0, powerBatchEnrollments: 0, revenue: 0,
-    courseRevenue: 0, powerBatchRevenue: 0, appDownloads: 0,
+    courseRevenue: 0, powerBatchRevenue: 0, testSeries: 0, tests: 0,
+    testSeriesEnrollments: 0, testSeriesRevenue: 0, appDownloads: 0,
   });
   const [detail, setDetail] = useState({
     enrollmentsByCat: [], recentDays: [], topCourses: [], publishedCourses: 0,
     monthlyRevenue: [], studentGrowth: [], doubtStats: { open: 0, answered: 0 },
     courseAnalytics: { planSplit: [], categorySplit: [], topItems: [] },
     powerBatchAnalytics: { planSplit: [], categorySplit: [], typeSplit: [], topItems: [], progress: {} },
+    testSeriesAnalytics: { categorySplit: [], typeSplit: [], topItems: [] },
     monthlyProductRevenue: [],
   });
   const [recent, setRecent] = useState([]);
@@ -95,19 +107,23 @@ export default function AdminDashboard() {
     { label: 'Total Students', value: stats.students.toLocaleString(), icon: Users, color: 'from-blue-500 to-indigo-500', sub: 'Registered learners', link: '/admin/students' },
     { label: 'Courses', value: (stats.courses || 0).toLocaleString(), icon: BookOpen, color: 'from-violet-500 to-fuchsia-500', sub: `${detail.publishedCourses || 0} live courses`, link: '/admin/courses' },
     { label: 'Power Batch', value: (stats.powerBatches || 0).toLocaleString(), icon: Flame, color: 'from-rose-500 to-orange-500', sub: `${detail.publishedPowerBatches || 0} live batches`, link: '/admin/power-batch' },
+    { label: 'Test Series', value: (stats.testSeries || 0).toLocaleString(), icon: FileText, color: 'from-sky-500 to-cyan-500', sub: `${detail.testSeriesAnalytics?.published || 0} live series`, link: '/admin/test-series' },
     { label: 'Enrollments', value: stats.enrollments.toLocaleString(), icon: FileText, color: 'from-emerald-500 to-teal-500', sub: `${stats.courseEnrollments || 0} course · ${stats.powerBatchEnrollments || 0} batch`, link: '/admin/enrollments' },
     { label: 'Total Revenue', value: formatCurrency(stats.revenue || 0), icon: DollarSign, color: 'from-amber-500 to-orange-500', sub: 'All-time earned', link: null },
-    { label: 'App Downloads', value: (stats.appDownloads || 0).toLocaleString(), icon: Smartphone, color: 'from-sky-500 to-blue-500', sub: 'App installations', link: null },
+    { label: 'App Downloads', value: (stats.appDownloads || 0).toLocaleString(), icon: Smartphone, color: 'from-blue-500 to-indigo-500', sub: 'App installations', link: null },
   ];
 
   const maxSplitDay = useMemo(() => Math.max(1, ...(detail.recentDays || []).flatMap((d) => [d.course || 0, d.powerBatch || 0])), [detail.recentDays]);
   const maxCat = useMemo(() => Math.max(1, ...(detail.enrollmentsByCat || []).map((d) => d.count)), [detail.enrollmentsByCat]);
   const maxPowerCat = useMemo(() => Math.max(1, ...(detail.powerBatchAnalytics?.categorySplit || []).map((d) => d.count)), [detail.powerBatchAnalytics]);
   const maxPowerType = useMemo(() => Math.max(1, ...(detail.powerBatchAnalytics?.typeSplit || []).map((d) => d.count)), [detail.powerBatchAnalytics]);
+  const maxSeriesCat = useMemo(() => Math.max(1, ...(detail.testSeriesAnalytics?.categorySplit || []).map((d) => d.count)), [detail.testSeriesAnalytics]);
+  const maxTestType = useMemo(() => Math.max(1, ...(detail.testSeriesAnalytics?.typeSplit || []).map((d) => d.count)), [detail.testSeriesAnalytics]);
   const maxProductRevenue = useMemo(() => Math.max(1, ...(detail.monthlyProductRevenue || []).flatMap((d) => [d.courseRevenue || 0, d.powerBatchRevenue || 0])), [detail.monthlyProductRevenue]);
   const maxStudentGrowth = useMemo(() => Math.max(1, ...(detail.studentGrowth || []).map((d) => d.count)), [detail.studentGrowth]);
   const courseAnalytics = detail.courseAnalytics || {};
   const powerAnalytics = detail.powerBatchAnalytics || {};
+  const testSeriesAnalytics = detail.testSeriesAnalytics || {};
   const powerProgress = powerAnalytics.progress || {};
 
   const upcomingLive = liveClasses
@@ -248,6 +264,84 @@ export default function AdminDashboard() {
                   <div className="text-[10px] font-bold text-slate-500 uppercase">Progress Rows</div>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="card p-6 overflow-hidden border-sky-100">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-5">
+          <div>
+            <h3 className="font-bold text-slate-900 flex items-center gap-2">
+              <FileText size={17} className="text-sky-500" /> Test Series Analytics
+            </h3>
+            <p className="text-xs text-slate-400 mt-0.5">Practice product sales, attempts and daily target performance</p>
+          </div>
+          <Link to="/admin/test-series" className="text-xs text-sky-700 font-semibold flex items-center gap-1 hover:underline">
+            Manage <ArrowRight size={11} />
+          </Link>
+        </div>
+
+        <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3 mb-5">
+          <MetricPill label="Series" value={(stats.testSeries || 0).toLocaleString()} icon={FileText} tone="brand" />
+          <MetricPill label="Tests" value={(stats.tests || 0).toLocaleString()} icon={BookOpen} tone="slate" />
+          <MetricPill label="Enroll" value={(testSeriesAnalytics.enrollments || 0).toLocaleString()} icon={Users} tone="slate" />
+          <MetricPill label="Revenue" value={formatCurrency(testSeriesAnalytics.revenue || stats.testSeriesRevenue || 0)} icon={DollarSign} tone="amber" />
+          <MetricPill label="Attempts" value={(testSeriesAnalytics.attempts || 0).toLocaleString()} icon={Activity} tone="emerald" />
+          <MetricPill label="Avg Score" value={`${testSeriesAnalytics.avgScore || 0}%`} icon={Target} tone="emerald" />
+          <MetricPill label="Daily" value={(testSeriesAnalytics.dailyTargetAttempts || 0).toLocaleString()} icon={Zap} tone="rose" />
+          <MetricPill label="Time" value={`${testSeriesAnalytics.avgTimeMins || 0}m`} icon={Clock} tone="slate" />
+        </div>
+
+        <div className="grid lg:grid-cols-3 gap-5">
+          <div className="rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h4 className="text-sm font-black text-slate-800 flex items-center gap-1.5"><PieChart size={14} /> Series Categories</h4>
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Catalog</span>
+            </div>
+            <HorizontalBars items={testSeriesAnalytics.categorySplit || []} maxValue={maxSeriesCat} labelKey="_id" color="bg-sky-500" empty="No test series categories yet" />
+          </div>
+
+          <div className="rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h4 className="text-sm font-black text-slate-800 flex items-center gap-1.5"><BarChart2 size={14} /> Test Type Mix</h4>
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Tests</span>
+            </div>
+            <div className="space-y-3">
+              {(testSeriesAnalytics.typeSplit || []).length === 0 ? (
+                <p className="text-sm text-slate-400 py-5 text-center">No test type data yet</p>
+              ) : (testSeriesAnalytics.typeSplit || []).slice(0, 6).map((item) => (
+                <div key={item.type}>
+                  <div className="flex justify-between gap-3 text-xs mb-1">
+                    <span className="font-semibold text-slate-700 truncate">{formatTestType(item.type)}</span>
+                    <span className="text-slate-500 font-bold shrink-0">{item.published || 0}/{item.count || 0} live</span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div className="h-full rounded-full bg-cyan-500 transition-all duration-700" style={{ width: safePercent(item.count, maxTestType) }} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-100 p-4">
+            <div className="flex items-center justify-between mb-4">
+              <h4 className="text-sm font-black text-slate-800 flex items-center gap-1.5"><Trophy size={14} /> Top Test Series</h4>
+              <span className="text-[10px] font-bold text-slate-400 uppercase">Sales</span>
+            </div>
+            <div className="space-y-3">
+              {(testSeriesAnalytics.topItems || []).length === 0 ? (
+                <p className="text-sm text-slate-400 py-5 text-center">No test series sales yet</p>
+              ) : (testSeriesAnalytics.topItems || []).map((series, i) => (
+                <div key={series._id || i} className="flex items-center gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-sky-500 grid place-items-center text-white text-xs font-black shrink-0">{i + 1}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="font-semibold text-xs text-slate-900 truncate">{series.title || 'Untitled Series'}</div>
+                    <div className="text-[10px] text-slate-400">{series.categories?.[0] || 'Test Series'} · {series.enrollmentCount || 0} enrolled</div>
+                  </div>
+                  <div className="text-xs font-bold text-emerald-600 shrink-0">{formatCurrency(series.revenue || 0)}</div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
