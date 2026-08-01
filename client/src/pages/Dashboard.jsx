@@ -1268,9 +1268,6 @@ export default function Dashboard() {
                               {currentQuestion.explanation && (
                                 <div className="mt-1 text-xs font-semibold opacity-80" dangerouslySetInnerHTML={{ __html: currentQuestion.explanation }} />
                               )}
-                              <div className="mt-2 text-[10px] font-black uppercase tracking-wide opacity-70">
-                                Explanation review time: 15 seconds. Next question will open automatically after review.
-                              </div>
                             </div>
                           )}
 
