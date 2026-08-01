@@ -61,10 +61,19 @@ const WhatsAppIcon = ({ size = 16, className = 'text-slate-400' }) => (
 );
 
 const SOCIAL_CHANNEL_LINKS = [
-  { I: Youtube, href: 'https://www.youtube.com/@ace2examz', label: 'YouTube', color: 'text-rose-400' },
   { I: Instagram, href: 'https://www.instagram.com/ace2examz', label: 'Instagram', color: 'text-fuchsia-400' },
   { I: Facebook, href: 'https://facebook.com/ace2examzz', label: 'Facebook', color: 'text-blue-500' },
 ];
+
+const DEFAULT_YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/@ace2examz';
+
+const NAV_PLAN_ACCESS = {
+  '/student/exam-counter': ['batch', 'pro', 'infinity'],
+  '/student/syllabus-tracker': ['pro', 'infinity'],
+  '/student/planner': ['pro', 'infinity'],
+  '/student/ask-prepiify': ['pro', 'infinity'],
+  '/student/mentorship': ['infinity'],
+};
 
 const navSections = [
   {
@@ -108,7 +117,7 @@ const navSections = [
       { to: '/student/syllabus-tracker', label: 'Syllabus Tracker', icon: ClipboardList },
       { to: '/student/planner', label: 'My Planner', icon: Calendar },
       { to: '/student/exam-counter', label: 'Exam Counter', icon: Clock },
-      { to: '/student/mentorship', label: '1:1 Mentorship', icon: Users },
+      { to: '/student/mentorship', label: '1:1 Session', icon: Users },
     ]
   },
   {
@@ -164,6 +173,9 @@ export default function StudentLayout() {
     }
   });
   const [highestPlan, setHighestPlan] = useState('');
+  const [highestPlanType, setHighestPlanType] = useState('free');
+  const [hasPaidStandardCourse, setHasPaidStandardCourse] = useState(false);
+  const [youtubeChannelUrl, setYoutubeChannelUrl] = useState('');
   const [verifyPhone, setVerifyPhone] = useState('');
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyStep, setVerifyStep] = useState(1);
@@ -266,15 +278,24 @@ export default function StudentLayout() {
     api.get('/enroll/me')
       .then(res => {
         const enrolls = res.data || [];
-        if (enrolls.length === 0) {
+        const now = new Date();
+        const activeEnrolls = enrolls.filter((enrollment) => (
+          enrollment.paymentStatus === 'paid' &&
+          (!enrollment.validUntil || new Date(enrollment.validUntil) >= now)
+        ));
+        const standardEnrolls = activeEnrolls.filter((enrollment) => !enrollment.course?.isPowerCourse);
+        setHasPaidStandardCourse(standardEnrolls.length > 0);
+
+        if (standardEnrolls.length === 0) {
           setHighestPlan('Free');
+          setHighestPlanType('free');
           return;
         }
         
         let highestType = 'free';
         let customPlanName = '';
 
-        enrolls.forEach(e => {
+        standardEnrolls.forEach(e => {
           const type = e.planType || 'batch';
           const coursePlans = e.course?.plans || {};
           const customName = coursePlans[type]?.name;
@@ -296,10 +317,18 @@ export default function StudentLayout() {
         } else {
           setHighestPlan(customPlanName);
         }
+        setHighestPlanType(highestType);
       })
       .catch(() => {
         setHighestPlan('Free');
+        setHighestPlanType('free');
       });
+  }, []);
+
+  useEffect(() => {
+    api.get('/settings/public')
+      .then((res) => setYoutubeChannelUrl(res.data?.youtubeChannelUrl || ''))
+      .catch(() => {});
   }, []);
 
 
@@ -575,6 +604,14 @@ export default function StudentLayout() {
     .join('')
     .toUpperCase();
 
+  const isNavItemLocked = (item) => {
+    if (item.to === '/student/exam-counter') return !hasPaidStandardCourse;
+    const allowedPlans = NAV_PLAN_ACCESS[item.to];
+    return Boolean(allowedPlans && !allowedPlans.includes(highestPlanType));
+  };
+
+  const activeYoutubeChannelUrl = youtubeChannelUrl.trim() || DEFAULT_YOUTUBE_CHANNEL_URL;
+
   const sidebarContent = (
     <div className="flex flex-col h-full bg-slate-900 text-slate-300">
       {/* Brand Header */}
@@ -636,7 +673,7 @@ export default function StudentLayout() {
                     );
                   }
                   const isActive = location.pathname === item.to || location.pathname.startsWith(item.to + '/');
-                  const isLocked = item.to === '/student/exam-counter' && (!highestPlan || highestPlan === 'Free');
+                  const isLocked = isNavItemLocked(item);
                   return (
                     <NavLink
                       key={item.to}
@@ -658,7 +695,7 @@ export default function StudentLayout() {
                           )}
                         </span>
                       </div>
-                      {isLocked && <Lock size={12} className="text-slate-500 shrink-0" />}
+                      {isLocked && <Lock size={12} className={isActive ? 'text-white shrink-0' : 'text-slate-500 shrink-0'} />}
                     </NavLink>
                   );
                 })}
@@ -720,7 +757,7 @@ export default function StudentLayout() {
                       );
                     }
                      const isItemActive = location.pathname === item.to || location.pathname.startsWith(item.to + '/');
-                     const isLocked = item.to === '/student/exam-counter' && (!highestPlan || highestPlan === 'Free');
+                     const isLocked = isNavItemLocked(item);
                      return (
                        <NavLink
                          key={item.to}
@@ -742,7 +779,7 @@ export default function StudentLayout() {
                              )}
                            </span>
                          </div>
-                         {isLocked && <Lock size={11} className="text-slate-500 shrink-0" />}
+                         {isLocked && <Lock size={11} className={isItemActive ? 'text-white shrink-0' : 'text-slate-500 shrink-0'} />}
                        </NavLink>
                      );
                   })}
@@ -805,7 +842,19 @@ export default function StudentLayout() {
           <WhatsAppIcon size={14} className="text-emerald-500 animate-pulse" />
           <span>WhatsApp Channel</span>
         </a>
-        <div className="mt-2 grid grid-cols-3 gap-2">
+        <a
+          href={activeYoutubeChannelUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={() => setMobileOpen(false)}
+          className="mt-2 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 hover:text-rose-200 border border-rose-950/30 transition duration-200"
+          aria-label="YT Channel"
+          title="YT Channel"
+        >
+          <Youtube size={14} className="text-rose-400" />
+          <span>YT Channel</span>
+        </a>
+        <div className="mt-2 grid grid-cols-2 gap-2">
           {SOCIAL_CHANNEL_LINKS.map(({ I, href, label, color }) => (
             <a
               key={label}
@@ -922,6 +971,7 @@ export default function StudentLayout() {
                   refer: 'Refer & Earn', profile: 'My Profile', orders: 'My Orders',
                   feed: 'Feed', contact: 'Contact Us', 'privacy-policy': 'Privacy Policy',
                   'ask-prepiify': 'Ask Prepiify', learn: 'Course Player', 'live-classes': 'Live Classes', 'yt-lectures': 'YT Lectures',
+                  mentorship: '1:1 Session',
                   'my-mistakes': 'My Mistakes', 'revision-queue': 'Revision Queue',
                   'saved-questions': 'Saved Questions', 'reported-questions': 'Reported Questions'
                 };

@@ -12,6 +12,8 @@ import {
   X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu
 } from 'lucide-react';
 
+const DAILY_REVIEW_DELAY_MS = 15000;
+
 export default function Dashboard() {
   const { user } = useAuth();
   const [enrollments, setEnrollments] = useState([]);
@@ -415,7 +417,7 @@ export default function Dashboard() {
           if (!prev || prev.current !== currentIndex) return prev;
           return { ...prev, current: Math.min(questionsLength - 1, currentIndex + 1) };
         });
-      }, isCorrect ? 2500 : 3500);
+      }, DAILY_REVIEW_DELAY_MS);
     }
   };
 
@@ -1267,7 +1269,7 @@ export default function Dashboard() {
                                 <div className="mt-1 text-xs font-semibold opacity-80" dangerouslySetInnerHTML={{ __html: currentQuestion.explanation }} />
                               )}
                               <div className="mt-2 text-[10px] font-black uppercase tracking-wide opacity-70">
-                                Next question will open automatically after review.
+                                Explanation review time: 15 seconds. Next question will open automatically after review.
                               </div>
                             </div>
                           )}

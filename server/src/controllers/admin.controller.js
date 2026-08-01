@@ -1252,6 +1252,7 @@ export const getGlobalSettings = asyncHandler(async (_req, res) => {
   if (map.maxSessions === undefined) map.maxSessions = 5;
   if (map.studentSessionTimeout === undefined) map.studentSessionTimeout = 10;
   if (map.appDownloadsCount === undefined) map.appDownloadsCount = 0;
+  if (map.youtubeChannelUrl === undefined) map.youtubeChannelUrl = '';
   res.json(map);
 });
 
@@ -1260,6 +1261,10 @@ export const updateGlobalSettings = asyncHandler(async (req, res) => {
   if (!key) {
     res.status(400);
     throw new Error('Key is required');
+  }
+  if (key === 'youtubeChannelUrl' && value && !/^https?:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(String(value).trim())) {
+    res.status(400);
+    throw new Error('Please provide a valid YouTube channel URL');
   }
   let setting = await SystemSetting.findOne({ key });
   if (!setting) {

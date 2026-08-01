@@ -226,6 +226,7 @@ export default function AdminFeed() {
                   onChange={(c) => setForm((p) => ({ ...p, content: c }))}
                   setOptions={{
                     height: 280,
+                    defaultStyle: 'font-size: 18px;',
                     buttonList: [
                       ['undo', 'redo'],
                       ['font', 'fontSize', 'formatBlock'],

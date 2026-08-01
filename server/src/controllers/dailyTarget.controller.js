@@ -637,7 +637,7 @@ export const adminListDailyTargets = asyncHandler(async (_req, res) => {
   const targets = await DailyTarget.find()
     .populate('test', 'title testType durationMins isFree questions')
     .populate('testSeries', 'title isFree price')
-    .sort({ startDate: -1, priority: -1, createdAt: -1 });
+    .sort({ priority: -1, startDate: 1, createdAt: -1 });
   await hydrateAutomaticScheduleAnchors(targets);
   res.json(targets);
 });

@@ -276,69 +276,62 @@ export default function Ebooks() {
                       </span>
                     </div>
 
-                    {/* Chapters inside Grade */}
-                    <div className="space-y-6 pl-1">
-                      {Object.entries(chapters).map(([chapter, notes]) => (
-                        <div key={chapter} className="space-y-3">
-                          <h3 className="text-xs font-extrabold text-slate-500">
-                            📁 Chapter: {chapter}
-                          </h3>
-                          
-                          {/* Notes Grid for this Chapter */}
-                          <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                            {notes.map((eb) => (
-                              <div key={eb._id} className="card overflow-hidden flex flex-col group hover:shadow-md border border-slate-200/80 hover:border-slate-300 transition-all bg-slate-50/10">
-                                {/* Cover */}
-                                <div className="relative h-32 bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center overflow-hidden">
-                                  {eb.coverImage ? (
-                                    <img src={eb.coverImage} alt={eb.title} className="w-full h-full object-cover" />
-                                  ) : (
-                                    <FileText size={40} className="text-white/30" />
-                                  )}
-                                  {eb.isFree && (
-                                    <span className="absolute top-2 left-2 bg-emerald-500 text-white text-[9px] font-black px-2 py-0.5 rounded">FREE</span>
-                                  )}
-                                  {!eb.hasAccess && (
-                                    <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center backdrop-blur-3xs">
-                                      <Lock size={22} className="text-white" />
-                                    </div>
-                                  )}
-                                </div>
-                                {/* Info */}
-                                <div className="p-4 flex-1 flex flex-col">
-                                  <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
-                                    <span className="text-[9px] font-black text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded uppercase">
-                                      {eb.subCategory || 'E-Note'}
-                                    </span>
-                                    {eb.grade && (
-                                      <span className="text-[9px] font-black text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded uppercase">
-                                        {eb.grade}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <h3 className="font-bold text-xs text-slate-800 line-clamp-2 mb-2 group-hover:text-indigo-600 transition">{eb.title}</h3>
-                                  
-                                  <div className="mt-auto flex items-center justify-between pt-2">
-                                    <span className="text-[10px] text-slate-400 font-medium">
-                                      {eb.fileSize || 'PDF File'}
-                                    </span>
-                                    <button
-                                      onClick={() => handleDownload(eb)}
-                                      className={`flex items-center gap-1.5 text-[10px] font-bold px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                                        eb.hasAccess
-                                          ? 'bg-indigo-600 text-white hover:bg-indigo-500 shadow-xs'
-                                          : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
-                                      }`}
-                                    >
-                                      {eb.hasAccess ? <><Download size={11} className="stroke-[3px]" /> Open</> : <><Lock size={11} /> Locked</>}
-                                    </button>
-                                  </div>
-                                </div>
+                    {/* Notes grid: keep chapter context inside each card so notes do not stack chapter-by-chapter */}
+                    <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pl-1">
+                      {Object.entries(chapters).flatMap(([chapter, notes]) => notes.map((eb) => (
+                        <div key={eb._id} className="card overflow-hidden flex flex-col group hover:shadow-md border border-slate-200/80 hover:border-indigo-200 transition-all bg-white">
+                          <div className="px-3 py-2.5 border-b border-slate-100 bg-slate-50/80 min-h-[42px] flex items-center gap-1.5">
+                            <span className="text-xs shrink-0">📁</span>
+                            <span className="text-[10px] font-extrabold text-slate-500 line-clamp-2 leading-tight">{chapter}</span>
+                          </div>
+                          {/* Cover */}
+                          <div className="relative h-32 bg-gradient-to-br from-indigo-500 to-indigo-700 flex items-center justify-center overflow-hidden">
+                            {eb.coverImage ? (
+                              <img src={eb.coverImage} alt={eb.title} className="w-full h-full object-cover" />
+                            ) : (
+                              <FileText size={40} className="text-white/30" />
+                            )}
+                            {eb.isFree && (
+                              <span className="absolute top-2 left-2 bg-emerald-500 text-white text-[9px] font-black px-2 py-0.5 rounded">FREE</span>
+                            )}
+                            {!eb.hasAccess && (
+                              <div className="absolute inset-0 bg-slate-900/60 flex items-center justify-center backdrop-blur-3xs">
+                                <Lock size={22} className="text-white" />
                               </div>
-                            ))}
+                            )}
+                          </div>
+                          {/* Info */}
+                          <div className="p-4 flex-1 flex flex-col">
+                            <div className="flex items-center gap-1.5 mb-1.5 flex-wrap">
+                              <span className="text-[9px] font-black text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded uppercase">
+                                {eb.subCategory || 'E-Note'}
+                              </span>
+                              {eb.grade && (
+                                <span className="text-[9px] font-black text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded uppercase">
+                                  {eb.grade}
+                                </span>
+                              )}
+                            </div>
+                            <h3 className="font-bold text-xs text-slate-800 line-clamp-2 mb-2 group-hover:text-indigo-600 transition">{eb.title}</h3>
+
+                            <div className="mt-auto flex items-center justify-between pt-2">
+                              <span className="text-[10px] text-slate-400 font-medium">
+                                {eb.fileSize || 'PDF File'}
+                              </span>
+                              <button
+                                onClick={() => handleDownload(eb)}
+                                className={`flex items-center gap-1.5 text-[10px] font-bold px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                                  eb.hasAccess
+                                    ? 'bg-indigo-600 text-white hover:bg-indigo-500 shadow-xs'
+                                    : 'bg-slate-100 text-slate-400 hover:bg-slate-200'
+                                }`}
+                              >
+                                {eb.hasAccess ? <><Download size={11} className="stroke-[3px]" /> Open</> : <><Lock size={11} /> Locked</>}
+                              </button>
+                            </div>
                           </div>
                         </div>
-                      ))}
+                      )))}
                     </div>
                   </div>
                 ))}

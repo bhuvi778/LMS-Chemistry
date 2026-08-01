@@ -16,14 +16,15 @@ import {
   BarChart2,
   Activity,
   Calendar,
-  History
+  History,
+  Youtube,
 } from 'lucide-react';
 
 export default function AdminSecurity() {
   const [activeTab, setActiveTab] = useState('settings'); // 'settings' | 'manager' | 'analytics'
   
   // Tab 1: Settings & Timeline States
-  const [globalSettings, setGlobalSettings] = useState({ maxSessions: 5, studentSessionTimeout: 10 });
+  const [globalSettings, setGlobalSettings] = useState({ maxSessions: 5, studentSessionTimeout: 10, youtubeChannelUrl: '' });
   const [loginLogs, setLoginLogs] = useState([]);
   const [stats, setStats] = useState({ appDownloads: 0 });
   const [savingSettings, setSavingSettings] = useState(false);
@@ -96,7 +97,8 @@ export default function AdminSecurity() {
     try {
       await Promise.all([
         api.put('/admin/settings', { key: 'maxSessions', value: Number(globalSettings.maxSessions) || 5 }),
-        api.put('/admin/settings', { key: 'studentSessionTimeout', value: Number(globalSettings.studentSessionTimeout) || 10 })
+        api.put('/admin/settings', { key: 'studentSessionTimeout', value: Number(globalSettings.studentSessionTimeout) || 10 }),
+        api.put('/admin/settings', { key: 'youtubeChannelUrl', value: String(globalSettings.youtubeChannelUrl || '').trim() })
       ]);
       toast.success('Security settings updated successfully');
     } catch (err) {
@@ -311,6 +313,22 @@ export default function AdminSecurity() {
                   <span className="font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-100">
                     {stats.appDownloads || 0}
                   </span>
+                </div>
+
+                <div className="pt-4 border-t border-slate-100">
+                  <label className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                    <Youtube size={13} className="text-red-500" /> YouTube Channel Link
+                  </label>
+                  <input
+                    type="url"
+                    value={globalSettings.youtubeChannelUrl || ''}
+                    onChange={(e) => setGlobalSettings((prev) => ({ ...prev, youtubeChannelUrl: e.target.value }))}
+                    placeholder="https://www.youtube.com/@yourchannel"
+                    className="w-full h-9 px-3 text-xs font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-400"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">
+                    This link will appear as “YT Channel” in the student panel.
+                  </p>
                 </div>
               </div>
             </div>

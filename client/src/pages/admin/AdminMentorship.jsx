@@ -1314,7 +1314,7 @@ export default function AdminSession() {
                     onChange={e => setCreateForm(f => ({ ...f, sessionType: e.target.value }))}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none text-xs font-semibold text-slate-700"
                   >
-                    <option value="mentorship">1:1 Mentorship</option>
+                    <option value="mentorship">1:1 Session</option>
                     <option value="doubt">1:1 Doubt Session</option>
                   </select>
                 </div>

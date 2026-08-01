@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "postbuild": "find dist -type d -exec chmod 755 {} + && find dist -type f -exec chmod 644 {} +",
     "preview": "vite preview"
   },
   "dependencies": {

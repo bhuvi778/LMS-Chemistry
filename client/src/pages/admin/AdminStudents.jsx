@@ -11,6 +11,7 @@ import {
 import Pagination, { usePaged } from '../../components/Pagination.jsx';
 
 const PAGE_SIZE = 12;
+const PLAN_RANK = { batch: 1, pro: 2, infinity: 3 };
 
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
@@ -1089,6 +1090,9 @@ function StudentModal({ id, onClose, onChanged }) {
                         const isEnrolled = enrolledIds.has(String(c._id));
                         const enrollment = data?.enrollments?.find(e => String(e.course?._id || e.course) === String(c._id));
                         const currentPlan = selectedPlans[c._id] || enrollment?.planType || 'batch';
+                        const enrolledPlan = enrollment?.planType || 'batch';
+                        const isPlanUpgrade = !isEnrolled || (PLAN_RANK[currentPlan] || 0) > (PLAN_RANK[enrolledPlan] || 0);
+                        const isMaxPlan = isEnrolled && (PLAN_RANK[enrolledPlan] || 0) >= PLAN_RANK.infinity;
                         return (
                           <div key={c._id} className="flex items-center gap-2 bg-white rounded-lg p-2 border border-slate-100">
                             {c.thumbnail && <img src={c.thumbnail} className="w-9 h-9 rounded object-cover shrink-0" alt="" />}
@@ -1108,18 +1112,20 @@ function StudentModal({ id, onClose, onChanged }) {
                               <option value="infinity">{c.plans?.infinity?.name || 'Infinity Plan'}</option>
                             </select>
                             <button
-                              disabled={enrollBusy === c._id}
+                              disabled={enrollBusy === c._id || (isEnrolled && !isPlanUpgrade)}
                               onClick={() => enrollInCourse(c._id, currentPlan)}
                               className={`text-[11px] px-2.5 py-1 shrink-0 rounded font-bold transition ${
-                                isEnrolled 
+                                isPlanUpgrade && isEnrolled
                                   ? 'bg-amber-500 hover:bg-amber-600 text-white'
-                                  : 'bg-brand-600 hover:bg-brand-700 text-white'
+                                  : isEnrolled
+                                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                    : 'bg-brand-600 hover:bg-brand-700 text-white'
                               } disabled:opacity-50`}
                             >
                               {enrollBusy === c._id ? (
                                 <Loader2 size={11} className="animate-spin" />
                               ) : isEnrolled ? (
-                                'Upgrade'
+                                isPlanUpgrade ? 'Upgrade' : isMaxPlan ? 'Max Plan' : 'No Upgrade'
                               ) : (
                                 'Allot'
                               )}

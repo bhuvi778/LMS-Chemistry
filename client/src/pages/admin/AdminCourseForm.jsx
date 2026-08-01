@@ -451,6 +451,7 @@ export default function AdminCourseForm() {
                   onChange={(content) => set('description', content)}
                   setOptions={{
                     height: 250,
+                    defaultStyle: 'font-size: 18px;',
                     buttonList: [
                       ['undo', 'redo'],
                       ['font', 'fontSize', 'formatBlock'],

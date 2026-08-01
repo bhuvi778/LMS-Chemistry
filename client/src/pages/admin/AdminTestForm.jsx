@@ -28,6 +28,7 @@ import {
 
 const RICH_TEXT_OPTS = {
   height: 120,
+  defaultStyle: 'font-size: 18px;',
   buttonList: [
     ['bold', 'underline', 'italic', 'strike'],
     ['font', 'fontSize'],

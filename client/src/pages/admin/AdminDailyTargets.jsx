@@ -44,6 +44,7 @@ const blankCustomQuestion = () => ({
 
 const RICH_TEXT_OPTS = {
   height: 120,
+  defaultStyle: 'font-size: 18px;',
   buttonList: [
     ['bold', 'underline', 'italic', 'strike'],
     ['font', 'fontSize'],
@@ -397,7 +398,6 @@ const formatShortDate = (value) => (
 
 export default function AdminDailyTargets() {
   const [targets, setTargets] = useState([]);
-  const [categories, setCategories] = useState([]);
   const [form, setForm] = useState(blankForm);
   const [editingId, setEditingId] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -413,12 +413,8 @@ export default function AdminDailyTargets() {
   const load = async () => {
     setLoading(true);
     try {
-      const [targetRes, catRes] = await Promise.all([
-        api.get('/daily-targets/admin'),
-        api.get('/categories').catch(() => ({ data: [] })),
-      ]);
+      const targetRes = await api.get('/daily-targets/admin');
       setTargets(targetRes.data || []);
-      setCategories(catRes.data || []);
     } catch (err) {
       toast.error(err.message || 'Failed to load daily targets');
     } finally {
@@ -444,10 +440,15 @@ export default function AdminDailyTargets() {
 
   const filteredTargets = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return targets.filter((target) => !term || target.title.toLowerCase().includes(term));
+    return targets
+      .filter((target) => !term || target.title.toLowerCase().includes(term))
+      .sort((a, b) => (
+        (Number(b.priority) || 0) - (Number(a.priority) || 0)
+        || new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime()
+        || new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+      ));
   }, [targets, q]);
 
-  const categoryNames = categories.map((category) => category.name).filter(Boolean);
   const activeTargets = targets.filter((target) => target.isActive !== false).length;
   const firstQuestion = form.customQuestions.find((question) => question.question.trim()) || form.customQuestions[0] || blankCustomQuestion();
 
@@ -465,15 +466,6 @@ export default function AdminDailyTargets() {
       plans: prev.plans.includes(plan)
         ? prev.plans.filter((item) => item !== plan)
         : [...prev.plans, plan],
-    }));
-  };
-
-  const toggleCategory = (category) => {
-    setForm((prev) => ({
-      ...prev,
-      categories: prev.categories.includes(category)
-        ? prev.categories.filter((item) => item !== category)
-        : [...prev.categories, category],
     }));
   };
 
@@ -1118,27 +1110,6 @@ export default function AdminDailyTargets() {
               )}
             </div>
 
-            <div className="rounded-3xl border border-slate-100 bg-white p-4 shadow-sm sm:p-5">
-              <h3 className="mb-3 text-sm font-black text-slate-850">Category Filter</h3>
-              <div className="flex flex-wrap gap-2">
-                {categoryNames.length === 0 ? (
-                  <span className="text-xs font-semibold text-slate-400">No categories found.</span>
-                ) : categoryNames.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => toggleCategory(category)}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-black ${
-                      form.categories.includes(category)
-                        ? 'border-violet-500 bg-violet-50 text-violet-700'
-                        : 'border-slate-200 bg-white text-slate-500'
-                    }`}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-            </div>
           </section>
         </div>
 

@@ -36,6 +36,7 @@ import ncertRoutes from './routes/ncert.routes.js';
 import powerCourseRoutes from './routes/powerCourse.routes.js';
 import dailyTargetRoutes from './routes/dailyTarget.routes.js';
 import ytPlaylistRoutes from './routes/ytPlaylist.routes.js';
+import settingsRoutes from './routes/settings.routes.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { attachLiveSocket } from './liveSocket.js';
 import { startNotificationScheduler } from './services/notificationScheduler.js';
@@ -86,6 +87,7 @@ app.use('/api/ncert', ncertRoutes);
 app.use('/api/power-courses', powerCourseRoutes);
 app.use('/api/daily-targets', dailyTargetRoutes);
 app.use('/api/yt-playlists', ytPlaylistRoutes);
+app.use('/api/settings', settingsRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
