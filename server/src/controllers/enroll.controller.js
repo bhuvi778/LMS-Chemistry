@@ -25,6 +25,10 @@ export const enrollInCourse = asyncHandler(async (req, res) => {
     res.status(404);
     throw new Error('Course not found');
   }
+  if (course.isAdmissionClosed) {
+    res.status(400);
+    throw new Error('This batch admission has been closed.');
+  }
   const existing = await Enrollment.findOne({ student: req.user._id, course: courseId });
   if (existing) {
     res.status(400);

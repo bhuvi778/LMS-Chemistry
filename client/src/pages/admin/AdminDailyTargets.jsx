@@ -581,9 +581,20 @@ export default function AdminDailyTargets() {
     }));
   };
 
-  const editTarget = (target) => {
-    const customQuestions = target.targetType === 'custom_test' && target.test?.questions?.length
-      ? target.test.questions.map((question) => ({
+  const editTarget = async (target) => {
+    let editableTarget = target;
+    if (target.targetType === 'custom_test' && !target.test?.questions?.length) {
+      try {
+        const { data } = await api.get(`/daily-targets/admin/${target._id}`);
+        editableTarget = data;
+      } catch (err) {
+        toast.error(err.response?.data?.message || 'Failed to load target details');
+        return;
+      }
+    }
+
+    const customQuestions = editableTarget.targetType === 'custom_test' && editableTarget.test?.questions?.length
+      ? editableTarget.test.questions.map((question) => ({
         _tempId: question._id || Math.random().toString(36).slice(2),
         question: question.question || '',
         options: [
@@ -600,33 +611,33 @@ export default function AdminDailyTargets() {
       }))
       : [blankCustomQuestion()];
 
-    setEditingId(target._id);
+    setEditingId(editableTarget._id);
     setForm({
-      title: target.title || '',
-      description: target.description || '',
-      startDate: target.autoSchedule ? '' : toDateTimeInput(target.startDate),
-      endDate: target.autoSchedule ? '' : toDateTimeInput(target.endDate),
-      autoSchedule: target.autoSchedule === true,
-      dayNumber: target.dayNumber || 1,
-      chapter: target.chapter || '',
-      topic: target.topic || '',
-      durationMins: target.durationMins || 5,
-      questionsTarget: target.questionsTarget || 0,
-      coinsReward: target.coinsReward || 0,
+      title: editableTarget.title || '',
+      description: editableTarget.description || '',
+      startDate: editableTarget.autoSchedule ? '' : toDateTimeInput(editableTarget.startDate),
+      endDate: editableTarget.autoSchedule ? '' : toDateTimeInput(editableTarget.endDate),
+      autoSchedule: editableTarget.autoSchedule === true,
+      dayNumber: editableTarget.dayNumber || 1,
+      chapter: editableTarget.chapter || '',
+      topic: editableTarget.topic || '',
+      durationMins: editableTarget.durationMins || 5,
+      questionsTarget: editableTarget.questionsTarget || 0,
+      coinsReward: editableTarget.coinsReward || 0,
       targetType: 'custom_test',
-      test: target.test?._id || target.test || '',
+      test: editableTarget.test?._id || editableTarget.test || '',
       testSeries: '',
       customQuestions: customQuestions.slice(0, 5),
       linkUrl: '',
-      buttonLabel: target.buttonLabel || 'Start Test',
-      audienceType: target.audience?.type || 'all',
-      plans: target.audience?.plans || [],
-      categories: target.categories || [],
-      loopEnabled: target.loopEnabled === true,
-      loopCycleDays: target.loopCycleDays || 15,
-      loopEndsAt: toDateTimeInput(target.loopEndsAt),
-      priority: target.priority || 0,
-      isActive: target.isActive !== false,
+      buttonLabel: editableTarget.buttonLabel || 'Start Test',
+      audienceType: editableTarget.audience?.type || 'all',
+      plans: editableTarget.audience?.plans || [],
+      categories: editableTarget.categories || [],
+      loopEnabled: editableTarget.loopEnabled === true,
+      loopCycleDays: editableTarget.loopCycleDays || 15,
+      loopEndsAt: toDateTimeInput(editableTarget.loopEndsAt),
+      priority: editableTarget.priority || 0,
+      isActive: editableTarget.isActive !== false,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -656,15 +667,22 @@ export default function AdminDailyTargets() {
 
     setSaving(true);
     try {
+      let savedTarget;
       if (editingId) {
-        await api.put(`/daily-targets/admin/${editingId}`, payload);
+        const { data } = await api.put(`/daily-targets/admin/${editingId}`, payload);
+        savedTarget = data;
         toast.success('Daily target updated');
       } else {
-        await api.post('/daily-targets/admin', payload);
+        const { data } = await api.post('/daily-targets/admin', payload);
+        savedTarget = data;
         toast.success('Daily target created');
       }
+      setTargets((prev) => editingId
+        ? prev.map((target) => target._id === savedTarget?._id
+          ? { ...target, ...savedTarget, test: target.test }
+          : target)
+        : [savedTarget, ...prev]);
       resetForm();
-      load();
     } catch (err) {
       toast.error(err.message || 'Failed to save target');
     } finally {
@@ -674,15 +692,25 @@ export default function AdminDailyTargets() {
 
   const toggleActive = async (target) => {
     try {
-      await api.put(`/daily-targets/admin/${target._id}`, { isActive: !target.isActive });
+      const { data } = await api.put(`/daily-targets/admin/${target._id}`, { isActive: !target.isActive });
       toast.success(target.isActive ? 'Target paused' : 'Target activated');
-      load();
+      setTargets((prev) => prev.map((item) => item._id === target._id ? { ...item, ...data, test: item.test } : item));
     } catch (err) {
       toast.error(err.message || 'Failed to update target');
     }
   };
 
   const copyTarget = async (target) => {
+    try {
+      if (target.targetType === 'custom_test' && !target.test?.questions?.length) {
+        const { data } = await api.get(`/daily-targets/admin/${target._id}`);
+        target = data;
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to load target details');
+      return;
+    }
+
     const customQuestions = target.targetType === 'custom_test' && target.test?.questions?.length
       ? target.test.questions.map((question) => ({
         question: question.question || '',
@@ -729,9 +757,9 @@ export default function AdminDailyTargets() {
     };
 
     try {
-      await api.post('/daily-targets/admin', payload);
+      const { data } = await api.post('/daily-targets/admin', payload);
       toast.success('Daily target copied');
-      load();
+      setTargets((prev) => [data, ...prev]);
     } catch (err) {
       toast.error(err.message || 'Failed to copy target');
     }
@@ -742,7 +770,7 @@ export default function AdminDailyTargets() {
     try {
       await api.delete(`/daily-targets/admin/${target._id}`);
       toast.success('Daily target deleted');
-      load();
+      setTargets((prev) => prev.filter((item) => item._id !== target._id));
     } catch (err) {
       toast.error(err.message || 'Failed to delete target');
     }

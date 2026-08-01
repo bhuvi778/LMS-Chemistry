@@ -200,6 +200,10 @@ export default function PowerCourseDetail() {
   };
 
   const handleEnroll = async () => {
+    if (course?.isAdmissionClosed && !enrolled) {
+      toast.error('This batch admission has been closed.');
+      return;
+    }
     if (!user) {
       toast.error('Please log in to purchase this course');
       navigate('/login', { state: { from: `/power-batch/${course._id}` } });
@@ -286,6 +290,7 @@ export default function PowerCourseDetail() {
   }
 
   const basePrice = course.price || 0;
+  const admissionClosed = Boolean(course.isAdmissionClosed && !enrolled);
   const mrp = course.mrp || 0;
   const priceAfterCoupon = appliedCoupon ? appliedCoupon.finalPrice : basePrice;
   const coinBalance = user?.coins || 0;
@@ -416,6 +421,11 @@ export default function PowerCourseDetail() {
                 <span className="rounded-full border border-emerald-300/25 bg-emerald-300/10 px-2.5 py-1 text-[10px] font-black text-emerald-200 backdrop-blur">
                   {hasCalendarMode ? 'Calendar mode' : 'Flexible mode'}
                 </span>
+                {admissionClosed && (
+                  <span className="rounded-full border border-red-300/30 bg-red-500/80 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+                    Admission Closed
+                  </span>
+                )}
                 {categories.slice(0, 2).map((category) => (
                   <span key={category} className="rounded-full border border-white/15 bg-white/10 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur">
                     {category}
@@ -719,6 +729,13 @@ export default function PowerCourseDetail() {
             </div>
 
             {/* Deliverables Checklist list */}
+            {admissionClosed && (
+              <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 p-3 text-xs font-bold text-red-700">
+                <Shield size={16} className="mt-0.5 shrink-0" />
+                <span>Admission for this Power Batch is currently closed. Existing enrolled students can continue learning.</span>
+              </div>
+            )}
+
             <div className="space-y-2.5 text-xs text-slate-650 font-semibold border-t border-slate-100 pt-4">
               <div className="flex items-center gap-2"><Check size={14} className="text-emerald-500" /> Day-wise target access</div>
               <div className="flex items-center gap-2"><Laptop size={14} className="text-indigo-500" /> Watch on Mobile/Tablet/PC</div>
@@ -727,7 +744,7 @@ export default function PowerCourseDetail() {
             </div>
 
             {/* Coupon Code section */}
-            {user && !enrolled && (
+            {user && !enrolled && !admissionClosed && (
               <div className="space-y-2 border-t border-slate-100 pt-4">
                 <label className="text-[10px] font-black text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
                   <Tag size={12} className="text-brand-500" /> Apply Promo Code
@@ -776,7 +793,7 @@ export default function PowerCourseDetail() {
               </div>
             )}
 
-            {user && user.role !== 'admin' && !enrolled && (
+            {user && user.role !== 'admin' && !enrolled && !admissionClosed && (
               <div className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${canRedeemCoins ? 'bg-amber-50/60 border-amber-200' : 'bg-slate-50 border-slate-200'}`}>
                 <div className="flex items-center gap-2 min-w-0">
                   <Coins className={canRedeemCoins ? 'text-amber-500' : 'text-slate-400'} size={16} />
@@ -797,7 +814,7 @@ export default function PowerCourseDetail() {
               </div>
             )}
 
-            {user && user.role !== 'admin' && !enrolled && basePrice > 0 && (
+            {user && user.role !== 'admin' && !enrolled && !admissionClosed && basePrice > 0 && (
               <div className="bg-indigo-50/60 border border-indigo-100 rounded-xl px-3 py-2.5 space-y-1 text-xs">
                 <div className="flex justify-between text-slate-650">
                   <span>Power Batch price</span>
@@ -832,6 +849,14 @@ export default function PowerCourseDetail() {
                 >
                   <Zap size={14} /> Resume Target
                 </Link>
+              ) : admissionClosed ? (
+                <button
+                  type="button"
+                  disabled
+                  className="w-full rounded-xl border border-red-200 bg-red-50 py-3 text-xs font-black text-red-600 flex items-center justify-center gap-1.5 cursor-not-allowed"
+                >
+                  <Shield size={14} /> Admission Closed
+                </button>
               ) : (
                 <button
                   onClick={handleEnroll}

@@ -211,6 +211,11 @@ export default function PowerCoursesDashboard() {
                   <div className="absolute top-3 left-3">
                     {getTypeBadge(course.powerCourseType)}
                   </div>
+                  {course.isAdmissionClosed && (
+                    <span className="absolute top-3 right-3 rounded-full bg-red-600 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white shadow-sm">
+                      Admission Closed
+                    </span>
+                  )}
                 </div>
 
                 {/* Body */}
@@ -239,12 +244,22 @@ export default function PowerCoursesDashboard() {
                     </span>
                   </div>
 
-                  <button
-                    onClick={() => navigate(`/student/power-batch/${course._id}`)}
-                    className="w-full btn-outline justify-center text-xs py-2 font-bold"
-                  >
-                    View details <ChevronRight size={14} />
-                  </button>
+                  {course.isAdmissionClosed ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="w-full rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-black text-red-600 cursor-not-allowed"
+                    >
+                      Admission Closed
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => navigate(`/student/power-batch/${course._id}`)}
+                      className="w-full btn-outline justify-center text-xs py-2 font-bold"
+                    >
+                      View details <ChevronRight size={14} />
+                    </button>
+                  )}
                 </div>
               </div>
             ))}

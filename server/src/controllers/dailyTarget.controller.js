@@ -635,11 +635,25 @@ const isTargetVisibleToStudent = (target, planContext, user) => {
 
 export const adminListDailyTargets = asyncHandler(async (_req, res) => {
   const targets = await DailyTarget.find()
-    .populate('test', 'title testType durationMins isFree questions')
+    // Keep the list response light. Full rich-text questions are fetched only when
+    // an admin opens a target for editing.
+    .populate('test', 'title testType durationMins isFree')
     .populate('testSeries', 'title isFree price')
     .sort({ priority: -1, startDate: 1, createdAt: -1 });
   await hydrateAutomaticScheduleAnchors(targets);
   res.json(targets);
+});
+
+export const adminGetDailyTarget = asyncHandler(async (req, res) => {
+  const target = await DailyTarget.findById(req.params.id)
+    .populate('test', 'title description instructions durationMins testType isFree questions')
+    .populate('testSeries', 'title isFree price');
+  if (!target) {
+    res.status(404);
+    throw new Error('Daily target not found');
+  }
+  await hydrateAutomaticScheduleAnchors([target]);
+  res.json(target);
 });
 
 export const adminCreateDailyTarget = asyncHandler(async (req, res) => {
@@ -666,7 +680,9 @@ export const adminUpdateDailyTarget = asyncHandler(async (req, res) => {
   }
 
   const scheduledPayload = await attachAutomaticSchedule(normalizePayload({ ...target.toObject(), ...req.body }));
-  const payload = await syncCustomQuestionTest(scheduledPayload, req, target);
+  const payload = Array.isArray(req.body.customQuestions)
+    ? await syncCustomQuestionTest(scheduledPayload, req, target)
+    : scheduledPayload;
   if (!payload.title) {
     res.status(400);
     throw new Error('Title is required');

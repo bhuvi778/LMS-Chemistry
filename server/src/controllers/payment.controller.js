@@ -551,7 +551,15 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   let nextPlanType = payment.planType || 'batch';
   if (courseId) {
     const course = await Course.findById(courseId);
+    if (!course) {
+      res.status(404);
+      throw new Error('Course not found');
+    }
     const already = await Enrollment.findOne({ student: req.user._id, course: courseId });
+    if (course.isAdmissionClosed && !already) {
+      res.status(400);
+      throw new Error('This batch admission has been closed.');
+    }
     const baseAmountPaid = Math.round((payment.originalAmount - (payment.discountAmount || 0) - (payment.coinDiscount || 0)) * 100) / 100;
     if (payment.isExtension) {
       if (!already) {

@@ -356,6 +356,11 @@ export default function PowerCoursesCatalog() {
                       <span className="rounded-full border border-white/20 bg-slate-950/60 px-2.5 py-1 text-[10px] font-black text-white backdrop-blur">
                         {calendarMode ? 'Calendar' : 'Flexible'}
                       </span>
+                      {course.isAdmissionClosed && (
+                        <span className="rounded-full border border-red-300/30 bg-red-600/90 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+                          Admission Closed
+                        </span>
+                      )}
                     </div>
                     <div className="absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
                       <div className="min-w-0">
