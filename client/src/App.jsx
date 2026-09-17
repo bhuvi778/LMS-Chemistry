@@ -1,7 +1,6 @@
 import { Routes, Route, useLocation, Navigate, useParams } from 'react-router-dom';
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import toast from 'react-hot-toast';
-import Navbar from './components/Navbar.jsx';
 import api from './api/client.js';
 
 function LearnRedirect() {
@@ -29,109 +28,179 @@ function ScrollToTop() {
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return null;
 }
-import Footer from './components/Footer.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 
-import Home from './pages/Home.jsx';
-import Courses from './pages/Courses.jsx';
-import CourseDetail from './pages/CourseDetail.jsx';
-import Login from './pages/Login.jsx';
-import Register from './pages/Register.jsx';
-import Dashboard from './pages/Dashboard.jsx';
-import Results from './pages/Results.jsx';
-import About from './pages/About.jsx';
-import Profile from './pages/Profile.jsx';
-import NotFound from './pages/NotFound.jsx';
+const Navbar = lazy(() => import('./components/Navbar.jsx'));
+const Footer = lazy(() => import('./components/Footer.jsx'));
+const Home = lazy(() => import('./pages/Home.jsx'));
+const Login = lazy(() => import('./pages/Login.jsx'));
+const Register = lazy(() => import('./pages/Register.jsx'));
+const SupportChatWidget = lazy(() => import('./components/SupportChatWidget.jsx'));
 
-import AdminLayout from './pages/admin/AdminLayout.jsx';
-import AdminDashboard from './pages/admin/AdminDashboard.jsx';
-import AdminCourses from './pages/admin/AdminCourses.jsx';
-import AdminPowerCourses from './pages/admin/AdminPowerCourses.jsx';
-import AdminCourseForm from './pages/admin/AdminCourseForm.jsx';
-import AdminCategories from './pages/admin/AdminCategories.jsx';
-import AdminStudents from './pages/admin/AdminStudents.jsx';
-import AdminGamification from './pages/admin/AdminGamification.jsx';
-import AdminEnrollments from './pages/admin/AdminEnrollments.jsx';
-import AdminContent from './pages/admin/AdminContent.jsx';
-import AdminLiveClasses from './pages/admin/AdminLiveClasses.jsx';
-import AdminYtLectures from './pages/admin/AdminYtLectures.jsx';
-import AdminCourseContent from './pages/admin/AdminCourseContent.jsx';
-import AdminTests from './pages/admin/AdminTests.jsx';
-import AdminTestForm from './pages/admin/AdminTestForm.jsx';
-import AdminTestSeries from './pages/admin/AdminTestSeries.jsx';
-import AdminTestSeriesForm from './pages/admin/AdminTestSeriesForm.jsx';
-import AdminBankTransfers from './pages/admin/AdminBankTransfers.jsx';
-import AdminPayments from './pages/admin/AdminPayments.jsx';
-import AdminCoupons from './pages/admin/AdminCoupons.jsx';
-import AdminSubscribers from './pages/admin/AdminSubscribers.jsx';
-import AdminEbooks from './pages/admin/AdminEbooks.jsx';
-import AdminDoubts from './pages/admin/AdminDoubts.jsx';
-import AdminEnquiries from './pages/admin/AdminEnquiries.jsx';
-import AdminFeed from './pages/admin/AdminFeed.jsx';
-import AdminPushNotifications from './pages/admin/AdminPushNotifications.jsx';
-import AdminPopups from './pages/admin/AdminPopups.jsx';
-import AdminChat from './pages/admin/AdminChat.jsx';
-import AdminRatings from './pages/admin/AdminRatings.jsx';
-import AdminReportedQuestions from './pages/admin/AdminReportedQuestions.jsx';
-import AdminDailyTargets from './pages/admin/AdminDailyTargets.jsx';
-import Contact from './pages/Contact.jsx';
-import Feed from './pages/Feed.jsx';
-import SupportChatWidget from './components/SupportChatWidget.jsx';
-import TestPortal from './pages/TestPortal.jsx';
-import TakeTest from './pages/TakeTest.jsx';
-import Ebooks from './pages/Ebooks.jsx';
-import AskDoubt from './pages/AskDoubt.jsx';
-import TestResult from './pages/TestResult.jsx';
-import TestSeriesDetail from './pages/TestSeriesDetail.jsx';
-import LiveRoom from './pages/LiveRoom.jsx';
-import LearnCourse from './pages/LearnCourse.jsx';
-import Impersonate from './pages/Impersonate.jsx';
-import TermsAndConditions from './pages/TermsAndConditions.jsx';
-import PrivacyPolicy from './pages/PrivacyPolicy.jsx';
-import ForgotPassword from './pages/ForgotPassword.jsx';
-import ResetPassword from './pages/ResetPassword.jsx';
+const Courses = lazy(() => import('./pages/Courses.jsx'));
+const VodCatalog = lazy(() => import('./pages/VodCatalog.jsx'));
+const CourseDetail = lazy(() => import('./pages/CourseDetail.jsx'));
+const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const Results = lazy(() => import('./pages/Results.jsx'));
+const About = lazy(() => import('./pages/About.jsx'));
+const Profile = lazy(() => import('./pages/Profile.jsx'));
+const NotFound = lazy(() => import('./pages/NotFound.jsx'));
+const Contact = lazy(() => import('./pages/Contact.jsx'));
+const Feed = lazy(() => import('./pages/Feed.jsx'));
+const TestPortal = lazy(() => import('./pages/TestPortal.jsx'));
+const TakeTest = lazy(() => import('./pages/TakeTest.jsx'));
+const Ebooks = lazy(() => import('./pages/Ebooks.jsx'));
+const AskDoubt = lazy(() => import('./pages/AskDoubt.jsx'));
+const TestResult = lazy(() => import('./pages/TestResult.jsx'));
+const TestSeriesDetail = lazy(() => import('./pages/TestSeriesDetail.jsx'));
+const LiveRoom = lazy(() => import('./pages/LiveRoom.jsx'));
+const LearnCourse = lazy(() => import('./pages/LearnCourse.jsx'));
+const Impersonate = lazy(() => import('./pages/Impersonate.jsx'));
+const TermsAndConditions = lazy(() => import('./pages/TermsAndConditions.jsx'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy.jsx'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword.jsx'));
+const ResetPassword = lazy(() => import('./pages/ResetPassword.jsx'));
+const CertificateVerify = lazy(() => import('./pages/CertificateVerify.jsx'));
 
-import StudentLayout from './components/StudentLayout.jsx';
-import StudentCourses from './pages/student/StudentCourses.jsx';
-import MyTestSeries from './pages/student/MyTestSeries.jsx';
-import ToppersPass from './pages/student/ToppersPass.jsx';
-import Boosters from './pages/student/Boosters.jsx';
-import Streak from './pages/student/Streak.jsx';
-import CoinsWallet from './pages/student/CoinsWallet.jsx';
-import ReferAndEarn from './pages/student/ReferAndEarn.jsx';
-import SavedQuestions from './pages/student/SavedQuestions.jsx';
-import ReportedQuestions from './pages/student/ReportedQuestions.jsx';
-import MyMistakes from './pages/student/MyMistakes.jsx';
-import RevisionQueue from './pages/student/RevisionQueue.jsx';
-import MyOrders from './pages/student/MyOrders.jsx';
-import AdminStatsStreak from './pages/admin/AdminStatsStreak.jsx';
-import AdminStatsWallet from './pages/admin/AdminStatsWallet.jsx';
-import AdminStatsRefer from './pages/admin/AdminStatsRefer.jsx';
-import StudentFeed from './pages/student/Feed.jsx';
-import StudentContact from './pages/student/Contact.jsx';
-import StudentPrivacyPolicy from './pages/student/PrivacyPolicy.jsx';
-import AskPrepiify from './pages/student/AskPrepiify.jsx';
-import SupportChat from './pages/student/SupportChat.jsx';
-import StudentLiveClasses from './pages/student/LiveClasses.jsx';
-import SyllabusTracker from './pages/student/SyllabusTracker.jsx';
-import MyPlanner from './pages/student/MyPlanner.jsx';
-import Mentorship from './pages/student/Mentorship.jsx';
-import Downloads from './pages/student/Downloads.jsx';
-import WatchHistory from './pages/student/WatchHistory.jsx';
-import Flashcards from './pages/student/Flashcards.jsx';
-import NcertToolbox from './pages/student/NcertToolbox.jsx';
-import YtLectures from './pages/student/YtLectures.jsx';
-import PowerCoursesDashboard from './pages/student/PowerCoursesDashboard.jsx';
-import PowerCourseDetail from './pages/student/PowerCourseDetail.jsx';
-import PowerCourseLearn from './pages/student/PowerCourseLearn.jsx';
-import PowerCoursesCatalog from './pages/PowerCoursesCatalog.jsx';
+const AdminLayout = lazy(() => import('./pages/admin/AdminLayout.jsx'));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard.jsx'));
+const AdminCourses = lazy(() => import('./pages/admin/AdminCourses.jsx'));
+const AdminPowerCourses = lazy(() => import('./pages/admin/AdminPowerCourses.jsx'));
+const AdminVodCourses = lazy(() => import('./pages/admin/AdminVodCourses.jsx'));
+const AdminCourseForm = lazy(() => import('./pages/admin/AdminCourseForm.jsx'));
+const AdminCategories = lazy(() => import('./pages/admin/AdminCategories.jsx'));
+const AdminStudents = lazy(() => import('./pages/admin/AdminStudents.jsx'));
+const AdminGamification = lazy(() => import('./pages/admin/AdminGamification.jsx'));
+const AdminEnrollments = lazy(() => import('./pages/admin/AdminEnrollments.jsx'));
+const AdminSubscriptions = lazy(() => import('./pages/admin/AdminSubscriptions.jsx'));
+const AdminAceSkillsInsights = lazy(() => import('./pages/admin/AdminAceSkillsInsights.jsx'));
+const AdminContent = lazy(() => import('./pages/admin/AdminContent.jsx'));
+const AdminChemToolContent = lazy(() => import('./pages/admin/AdminChemToolContent.jsx'));
+const AdminPeriodicElementNotes = lazy(() => import('./pages/admin/AdminPeriodicElementNotes.jsx'));
+const AdminDictionary = lazy(() => import('./pages/admin/AdminDictionary.jsx'));
+const AdminLiveClasses = lazy(() => import('./pages/admin/AdminLiveClasses.jsx'));
+const AdminYtLectures = lazy(() => import('./pages/admin/AdminYtLectures.jsx'));
+const AdminCourseContent = lazy(() => import('./pages/admin/AdminCourseContent.jsx'));
+const AdminTests = lazy(() => import('./pages/admin/AdminTests.jsx'));
+const AdminTestReports = lazy(() => import('./pages/admin/AdminTestReports.jsx'));
+const AdminTestSeries = lazy(() => import('./pages/admin/AdminTestSeries.jsx'));
+const AdminTestSeriesForm = lazy(() => import('./pages/admin/AdminTestSeriesForm.jsx'));
+const AdminBankTransfers = lazy(() => import('./pages/admin/AdminBankTransfers.jsx'));
+const AdminPayments = lazy(() => import('./pages/admin/AdminPayments.jsx'));
+const AdminCoupons = lazy(() => import('./pages/admin/AdminCoupons.jsx'));
+const AdminSubscribers = lazy(() => import('./pages/admin/AdminSubscribers.jsx'));
+const AdminEbooks = lazy(() => import('./pages/admin/AdminEbooks.jsx'));
+const AdminAceStore = lazy(() => import('./pages/admin/AdminAceStore.jsx'));
+const AdminDoubts = lazy(() => import('./pages/admin/AdminDoubts.jsx'));
+const AdminEnquiries = lazy(() => import('./pages/admin/AdminEnquiries.jsx'));
+const AdminFeed = lazy(() => import('./pages/admin/AdminFeed.jsx'));
+const AdminPushNotifications = lazy(() => import('./pages/admin/AdminPushNotifications.jsx'));
+const AdminPopups = lazy(() => import('./pages/admin/AdminPopups.jsx'));
+const AdminChat = lazy(() => import('./pages/admin/AdminChat.jsx'));
+const AdminRatings = lazy(() => import('./pages/admin/AdminRatings.jsx'));
+const AdminReportedQuestions = lazy(() => import('./pages/admin/AdminReportedQuestions.jsx'));
+
+const AdminDailyTargets = lazy(() => import('./pages/admin/AdminDailyTargets.jsx'));
+const AdminTestForm = lazy(() => import('./pages/admin/AdminTestForm.jsx'));
+const AdminSkillCourse = lazy(() => import('./pages/admin/AdminSkillCourse.jsx'));
+const AdminAIClassroom = lazy(() => import('./pages/admin/AdminAIClassroom.jsx'));
+const AdminPomodoro = lazy(() => import('./pages/admin/AdminPomodoro.jsx'));
+
+function AdminRouteLoader({ children, label = 'admin page' }) {
+  return (
+    <Suspense fallback={<div className="py-16 text-center text-sm font-semibold text-slate-400">Loading {label}...</div>}>
+      {children}
+    </Suspense>
+  );
+}
+
+const StudentLayout = lazy(() => import('./components/StudentLayout.jsx'));
+const StudentCourses = lazy(() => import('./pages/student/StudentCourses.jsx'));
+const MyTestSeries = lazy(() => import('./pages/student/MyTestSeries.jsx'));
+const ToppersPass = lazy(() => import('./pages/student/ToppersPass.jsx'));
+const Boosters = lazy(() => import('./pages/student/Boosters.jsx'));
+const Streak = lazy(() => import('./pages/student/Streak.jsx'));
+const CoinsWallet = lazy(() => import('./pages/student/CoinsWallet.jsx'));
+const ReferAndEarn = lazy(() => import('./pages/student/ReferAndEarn.jsx'));
+const SavedQuestions = lazy(() => import('./pages/student/SavedQuestions.jsx'));
+const ReportedQuestions = lazy(() => import('./pages/student/ReportedQuestions.jsx'));
+const MyMistakes = lazy(() => import('./pages/student/MyMistakes.jsx'));
+const RevisionQueue = lazy(() => import('./pages/student/RevisionQueue.jsx'));
+const MyOrders = lazy(() => import('./pages/student/MyOrders.jsx'));
+const MySubscription = lazy(() => import('./pages/student/MySubscription.jsx'));
+const AdminStatsStreak = lazy(() => import('./pages/admin/AdminStatsStreak.jsx'));
+const AdminStatsWallet = lazy(() => import('./pages/admin/AdminStatsWallet.jsx'));
+const AdminStatsRefer = lazy(() => import('./pages/admin/AdminStatsRefer.jsx'));
+const StudentFeed = lazy(() => import('./pages/student/Feed.jsx'));
+const StudentContact = lazy(() => import('./pages/student/Contact.jsx'));
+const StudentPrivacyPolicy = lazy(() => import('./pages/student/PrivacyPolicy.jsx'));
+const AskPrepiify = lazy(() => import('./pages/student/AskPrepiify.jsx'));
+const SupportChat = lazy(() => import('./pages/student/SupportChat.jsx'));
+const StudentLiveClasses = lazy(() => import('./pages/student/LiveClasses.jsx'));
+const SyllabusTracker = lazy(() => import('./pages/student/SyllabusTracker.jsx'));
+const MyPlanner = lazy(() => import('./pages/student/MyPlanner.jsx'));
+const Mentorship = lazy(() => import('./pages/student/Mentorship.jsx'));
+const Downloads = lazy(() => import('./pages/student/Downloads.jsx'));
+const WatchHistory = lazy(() => import('./pages/student/WatchHistory.jsx'));
+const Flashcards = lazy(() => import('./pages/student/Flashcards.jsx'));
+const NcertToolbox = lazy(() => import('./pages/student/NcertToolbox.jsx'));
+const YtLectures = lazy(() => import('./pages/student/YtLectures.jsx'));
+const PowerCoursesDashboard = lazy(() => import('./pages/student/PowerCoursesDashboard.jsx'));
+const VodBatchDashboard = lazy(() => import('./pages/student/VodBatchDashboard.jsx'));
+const VodBatchDetail = lazy(() => import('./pages/student/VodBatchDetail.jsx'));
+const PowerCourseDetail = lazy(() => import('./pages/student/PowerCourseDetail.jsx'));
+const PowerCourseLearn = lazy(() => import('./pages/student/PowerCourseLearn.jsx'));
+const PowerCoursesCatalog = lazy(() => import('./pages/PowerCoursesCatalog.jsx'));
+const AceStore = lazy(() => import('./pages/student/AceStore.jsx'));
+const AceStoreBook = lazy(() => import('./pages/student/AceStoreBook.jsx'));
+const loadChemTools = () => import('./pages/student/ChemTools.jsx');
+const CelsiusToFahrenheit = lazy(() => loadChemTools().then((module) => ({ default: module.CelsiusToFahrenheit })));
+const MoleCalculators = lazy(() => loadChemTools().then((module) => ({ default: module.MoleCalculators })));
+const ChemistryDictionary = lazy(() => loadChemTools().then((module) => ({ default: module.ChemistryDictionary })));
+const PeriodicTable = lazy(() => loadChemTools().then((module) => ({ default: module.PeriodicTable })));
+const PeriodicTrends = lazy(() => loadChemTools().then((module) => ({ default: module.PeriodicTrends })));
+const IonsPage = lazy(() => loadChemTools().then((module) => ({ default: module.IonsPage })));
+
+function ChemToolRouteLoader({ children }) {
+  return (
+    <Suspense fallback={<div className="grid min-h-[420px] place-items-center"><div className="text-center"><div className="mx-auto h-11 w-11 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /><p className="mt-4 text-sm font-semibold text-slate-400">Loading chemistry tool...</p></div></div>}>
+      {children}
+    </Suspense>
+  );
+}
+const loadAceSkills = () => import('./pages/student/AceSkills.jsx');
+const ChemLabs = lazy(() => loadAceSkills().then((module) => ({ default: module.ChemLabs })));
+const VedicMaths = lazy(() => loadAceSkills().then((module) => ({ default: module.VedicMaths })));
+const loadAIClassroom = () => import('./pages/student/AIClassroom.jsx');
+const AIClassroomCatalog = lazy(() => loadAIClassroom().then((module) => ({ default: module.AIClassroomCatalog })));
+const AIClassroomCourse = lazy(() => loadAIClassroom().then((module) => ({ default: module.AIClassroomCourse })));
+
+function SkillRouteLoader({ children }) {
+  return <Suspense fallback={<div className="grid min-h-[420px] place-items-center"><div className="h-11 w-11 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /></div>}>{children}</Suspense>;
+}
+
+const loadPrepArena = () => import('./pages/student/PrepArena.jsx');
+const Dpps = lazy(() => loadPrepArena().then((module) => ({ default: module.Dpps })));
+const DppExam = lazy(() => loadPrepArena().then((module) => ({ default: module.DppExam })));
+const ChapterwisePyqs = lazy(() => loadPrepArena().then((module) => ({ default: module.ChapterwisePyqs })));
+const SelfLearn = lazy(() => loadPrepArena().then((module) => ({ default: module.SelfLearn })));
+const InfinitePractice = lazy(() => loadPrepArena().then((module) => ({ default: module.InfinitePractice })));
+const Focus = lazy(() => import('./pages/student/Focus.jsx'));
+
+function PrepArenaRouteLoader({ children }) {
+  return <Suspense fallback={<div className="grid min-h-[420px] place-items-center"><div className="h-11 w-11 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /></div>}>{children}</Suspense>;
+}
+
+function RouteLoading() {
+  return <div className="grid min-h-[55vh] place-items-center"><div className="text-center"><div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /><p className="mt-3 text-xs font-semibold text-slate-400">Loading…</p></div></div>;
+}
 
 
-import AdminSyllabusTracker from './pages/admin/AdminSyllabusTracker.jsx';
-import AdminMentorship from './pages/admin/AdminMentorship.jsx';
-import AdminExamCounter from './pages/admin/AdminExamCounter.jsx';
-import StudentExamCounter from './pages/student/StudentExamCounter.jsx';
-import AdminSecurity from './pages/admin/AdminSecurity.jsx';
+const AdminSyllabusTracker = lazy(() => import('./pages/admin/AdminSyllabusTracker.jsx'));
+const AdminMentorship = lazy(() => import('./pages/admin/AdminMentorship.jsx'));
+const AdminExamCounter = lazy(() => import('./pages/admin/AdminExamCounter.jsx'));
+const StudentExamCounter = lazy(() => import('./pages/student/StudentExamCounter.jsx'));
+const AdminSecurity = lazy(() => import('./pages/admin/AdminSecurity.jsx'));
 
 
 export default function App() {
@@ -181,6 +250,7 @@ export default function App() {
   return (
     <div className="min-h-full flex flex-col">
       <ScrollToTop />
+      <Suspense fallback={<RouteLoading />}>
       <Routes>
         {/* Admin routes use their own layout (no site navbar) */}
         <Route
@@ -194,6 +264,7 @@ export default function App() {
           <Route index element={<AdminDashboard />} />
           <Route path="courses" element={<AdminCourses />} />
           <Route path="power-batch" element={<AdminPowerCourses />} />
+          <Route path="vod-batch" element={<AdminVodCourses />} />
           <Route path="power-courses" element={<Navigate to="/admin/power-batch" replace />} />
           <Route path="courses/new" element={<AdminCourseForm />} />
           <Route path="courses/:id/edit" element={<AdminCourseForm />} />
@@ -202,6 +273,9 @@ export default function App() {
           <Route path="power-batch/new" element={<AdminCourseForm />} />
           <Route path="power-batch/:id/edit" element={<AdminCourseForm />} />
           <Route path="power-batch/:id/content" element={<AdminCourseContent />} />
+          <Route path="vod-batch/new" element={<AdminCourseForm />} />
+          <Route path="vod-batch/:id/edit" element={<AdminCourseForm />} />
+          <Route path="vod-batch/:id/content" element={<AdminCourseContent />} />
           <Route path="power-courses/new" element={<Navigate to="/admin/power-batch/new" replace />} />
           <Route path="power-courses/:id/edit" element={<PowerBatchAdminRedirect suffix="edit" />} />
           <Route path="power-courses/:id/content" element={<PowerBatchAdminRedirect suffix="content" />} />
@@ -209,21 +283,34 @@ export default function App() {
           <Route path="students" element={<AdminStudents />} />
           <Route path="gamification" element={<AdminGamification />} />
           <Route path="enrollments" element={<AdminEnrollments />} />
+          <Route path="sales/subscriptions" element={<AdminSubscriptions />} />
           <Route path="live-classes" element={<AdminLiveClasses />} />
           <Route path="yt-lectures" element={<AdminYtLectures />} />
           <Route path="tests" element={<AdminTests />} />
-          <Route path="daily-targets" element={<AdminDailyTargets />} />
-          <Route path="tests/new" element={<AdminTestForm />} />
-          <Route path="tests/:id/edit" element={<AdminTestForm />} />
+          <Route path="tests/reports" element={<AdminTestReports />} />
+          <Route
+            path="daily-targets"
+            element={(
+              <AdminRouteLoader label="Daily Target">
+                <AdminDailyTargets />
+              </AdminRouteLoader>
+            )}
+          />
+          <Route path="tests/new" element={<AdminRouteLoader label="test editor"><AdminTestForm /></AdminRouteLoader>} />
+          <Route path="tests/:id/edit" element={<AdminRouteLoader label="test editor"><AdminTestForm /></AdminRouteLoader>} />
           <Route path="test-series" element={<AdminTestSeries />} />
           <Route path="test-series/new" element={<AdminTestSeriesForm />} />
           <Route path="test-series/:id/edit" element={<AdminTestSeriesForm />} />
           <Route path="content/:type" element={<AdminContent />} />
+          <Route path="chem-tools/content" element={<AdminChemToolContent />} />
+          <Route path="chem-tools/periodic-table-content" element={<AdminPeriodicElementNotes />} />
+          <Route path="chem-tools/dictionary-content" element={<AdminDictionary />} />
           <Route path="bank-transfers" element={<AdminBankTransfers />} />
           <Route path="payments" element={<AdminPayments />} />
           <Route path="coupons" element={<AdminCoupons />} />
           <Route path="subscribers" element={<AdminSubscribers />} />
           <Route path="ebooks" element={<AdminEbooks />} />
+          <Route path="ace-store" element={<AdminAceStore />} />
           <Route path="doubts" element={<AdminDoubts />} />
           <Route path="marketing/enquiries" element={<AdminEnquiries />} />
           <Route path="marketing/feed" element={<AdminFeed />} />
@@ -238,7 +325,13 @@ export default function App() {
           <Route path="syllabus-tracker" element={<AdminSyllabusTracker />} />
           <Route path="exam-counter" element={<AdminExamCounter />} />
           <Route path="mentorship" element={<AdminMentorship />} />
+          <Route path="pomodoro" element={<AdminRouteLoader label="Pomodoro monitoring"><AdminPomodoro /></AdminRouteLoader>} />
           <Route path="security" element={<AdminSecurity />} />
+          <Route path="ace-skills/chem-labs" element={<AdminRouteLoader label="Chem Labs editor"><AdminSkillCourse type="chem_labs" /></AdminRouteLoader>} />
+          <Route path="ace-skills/vedic-maths" element={<AdminRouteLoader label="Vedic Maths editor"><AdminSkillCourse type="vedic_maths" /></AdminRouteLoader>} />
+          <Route path="ace-skills/ai-classroom" element={<AdminRouteLoader label="AI Classroom evaluations"><AdminAIClassroom /></AdminRouteLoader>} />
+          <Route path="ace-skills/enrollments" element={<AdminRouteLoader label="Ace Skills enrollments"><AdminAceSkillsInsights mode="enrollments" /></AdminRouteLoader>} />
+          <Route path="ace-skills/analytics" element={<AdminRouteLoader label="Ace Skills analytics"><AdminAceSkillsInsights mode="analytics" /></AdminRouteLoader>} />
         </Route>
 
         {/* Student layout routes (no global navbar/footer) */}
@@ -252,24 +345,38 @@ export default function App() {
         >
           <Route index element={<Navigate to="/student/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="focus" element={<Suspense fallback={<div className="grid min-h-[520px] place-items-center"><div className="h-11 w-11 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /></div>}><Focus /></Suspense>} />
           <Route path="ask-prepiify" element={<AskPrepiify />} />
           <Route path="toppers-pass" element={<ToppersPass />} />
           <Route path="courses" element={<StudentCourses />} />
           <Route path="power-batch" element={<PowerCoursesDashboard />} />
+          <Route path="vod-batch" element={<VodBatchDashboard />} />
+          <Route path="vod-batch/:id" element={<VodBatchDetail />} />
           <Route path="power-batch/:courseId" element={<PowerCourseDetail />} />
           <Route path="power-batch/:courseId/learn" element={<PowerCourseLearn />} />
           <Route path="power-courses" element={<Navigate to="/student/power-batch" replace />} />
           <Route path="power-courses/:courseId" element={<PowerBatchStudentRedirect />} />
           <Route path="power-courses/:courseId/learn" element={<PowerBatchStudentRedirect learn />} />
           <Route path="test-series" element={<MyTestSeries />} />
+          <Route path="test-series/:id" element={<TestSeriesDetail />} />
           <Route path="practice" element={<TestPortal />} />
           <Route path="library" element={<Ebooks />} />
+          <Route path="ace-store" element={<AceStore />} />
+          <Route path="ace-store/:identifier" element={<AceStoreBook />} />
           <Route path="downloads" element={<Downloads />} />
           <Route path="live-classes" element={<StudentLiveClasses />} />
           <Route path="yt-lectures" element={<YtLectures />} />
           <Route path="yt-lectures/:playlistId/:lectureId" element={<YtLectures />} />
           <Route path="flashcards" element={<Flashcards />} />
           <Route path="ncert-toolbox" element={<NcertToolbox />} />
+          <Route path="dpps" element={<PrepArenaRouteLoader><Dpps /></PrepArenaRouteLoader>} />
+          <Route path="dpps/test/:chapterId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
+          <Route path="dpps/session/:dppSessionId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
+          <Route path="dpps/results/:dppSessionId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
+          <Route path="chapterwise-pyqs" element={<PrepArenaRouteLoader><ChapterwisePyqs /></PrepArenaRouteLoader>} />
+          <Route path="ace-one/self-learn" element={<PrepArenaRouteLoader><SelfLearn /></PrepArenaRouteLoader>} />
+          <Route path="ace-one/infinite-practice" element={<PrepArenaRouteLoader><InfinitePractice /></PrepArenaRouteLoader>} />
+          <Route path="ace-one/infinite-practice/session/:sessionId" element={<PrepArenaRouteLoader><InfinitePractice /></PrepArenaRouteLoader>} />
           <Route path="boosters" element={<Boosters />} />
           <Route path="streak" element={<Streak />} />
           <Route path="wallet" element={<CoinsWallet />} />
@@ -281,6 +388,7 @@ export default function App() {
           <Route path="my-mistakes" element={<MyMistakes />} />
           <Route path="revision-queue" element={<RevisionQueue />} />
           <Route path="orders" element={<MyOrders />} />
+          <Route path="my-subscription" element={<MySubscription />} />
           <Route path="feed" element={<StudentFeed />} />
           <Route path="contact" element={<StudentContact />} />
           <Route path="privacy-policy" element={<StudentPrivacyPolicy />} />
@@ -291,6 +399,16 @@ export default function App() {
           <Route path="planner" element={<MyPlanner />} />
           <Route path="mentorship" element={<Mentorship />} />
           <Route path="watch-history" element={<WatchHistory />} />
+          <Route path="chem-tools/temperature" element={<ChemToolRouteLoader><CelsiusToFahrenheit /></ChemToolRouteLoader>} />
+          <Route path="chem-tools/mole-calculators" element={<ChemToolRouteLoader><MoleCalculators /></ChemToolRouteLoader>} />
+          <Route path="chem-tools/dictionary" element={<ChemToolRouteLoader><ChemistryDictionary /></ChemToolRouteLoader>} />
+          <Route path="chem-tools/periodic-table" element={<ChemToolRouteLoader><PeriodicTable /></ChemToolRouteLoader>} />
+          <Route path="chem-tools/periodic-trends" element={<ChemToolRouteLoader><PeriodicTrends /></ChemToolRouteLoader>} />
+          <Route path="chem-tools/ions" element={<ChemToolRouteLoader><IonsPage /></ChemToolRouteLoader>} />
+          <Route path="ace-skills/chem-labs" element={<SkillRouteLoader><ChemLabs /></SkillRouteLoader>} />
+          <Route path="ace-skills/vedic-maths" element={<SkillRouteLoader><VedicMaths /></SkillRouteLoader>} />
+          <Route path="ace-skills/ai-classroom" element={<SkillRouteLoader><AIClassroomCatalog /></SkillRouteLoader>} />
+          <Route path="ace-skills/ai-classroom/:slug" element={<SkillRouteLoader><AIClassroomCourse /></SkillRouteLoader>} />
         </Route>
 
 
@@ -324,6 +442,10 @@ export default function App() {
                   <Route path="/courses/:id" element={<CourseDetail />} />
                   <Route path="/power-batch" element={<PowerCoursesCatalog />} />
                   <Route path="/power-batch/:courseId" element={<PowerCourseDetail />} />
+                  <Route path="/vod-batch" element={<VodCatalog />} />
+                  <Route path="/vod-batch/:id" element={<VodBatchDetail />} />
+                  <Route path="/ace-store" element={<AceStore />} />
+                  <Route path="/ace-store/:identifier" element={<AceStoreBook />} />
                   <Route path="/power-courses" element={<Navigate to="/power-batch" replace />} />
                   <Route path="/power-courses/:courseId" element={<PowerBatchPublicRedirect />} />
                   <Route path="/login" element={<Login />} />
@@ -336,7 +458,9 @@ export default function App() {
                   <Route path="/feed" element={<Feed />} />
                   <Route path="/terms" element={<TermsAndConditions />} />
                   <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+                  <Route path="/verify-certificate" element={<CertificateVerify />} />
                   <Route path="/tests" element={<TestPortal />} />
+                  <Route path="/test-series" element={<MyTestSeries />} />
                   <Route path="/ebooks" element={<Ebooks />} />
                   <Route path="/ask-doubt" element={<ProtectedRoute><AskDoubt /></ProtectedRoute>} />
                   <Route path="/doubts" element={<ProtectedRoute><AskDoubt /></ProtectedRoute>} />
@@ -359,6 +483,7 @@ export default function App() {
           }
         />
       </Routes>
+      </Suspense>
     </div>
   );
 }

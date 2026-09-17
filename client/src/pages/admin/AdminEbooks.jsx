@@ -4,6 +4,11 @@ import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 
 const EMPTY = { title: '', description: '', subject: '', grade: '', gradeType: '', contentType: 'ebook', subCategory: '', chapter: '', coverImage: '', fileUrl: '', fileSize: '', isFree: false, isActive: true, order: 0, courses: [] };
+const listText = (value) => (Array.isArray(value) ? value : [value]).map((entry) => String(entry || '').trim()).filter(Boolean).join(', ');
+const examCategoryText = (material) => listText(material.grade)
+  .split(', ')
+  .filter((value) => value && value !== material.gradeType && !/^class\s*[-:]?\s*\d+/i.test(value))
+  .join(', ');
 
 export default function AdminEbooks() {
   const [ebooks, setEbooks] = useState([]);
@@ -145,7 +150,8 @@ export default function AdminEbooks() {
                 {eb.chapter && <p className="text-[10px] text-slate-400 font-bold truncate">Ch: {eb.chapter}</p>}
                 <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                   {eb.subject && <span className="text-[10px] bg-brand-50 text-brand-700 px-1.5 py-0.5 rounded-full font-medium">{eb.subject}</span>}
-                  {eb.grade && <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-medium">{eb.grade}</span>}
+                  {eb.gradeType && <span className="text-[10px] bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-full font-bold">{eb.gradeType}</span>}
+                  {examCategoryText(eb) && <span className="text-[10px] bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded-full font-medium">{examCategoryText(eb)}</span>}
                   {eb.isFree && <span className="text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded-full font-bold">FREE</span>}
                 </div>
                 <div className="text-[11px] text-slate-400 mt-1">{eb.downloads || 0} downloads</div>
@@ -196,7 +202,7 @@ export default function AdminEbooks() {
                     <input value={form.subject} onChange={(e) => setForm((p) => ({ ...p, subject: e.target.value }))} className="input" placeholder="e.g. Organic" />
                   </div>
                   <div>
-                    <label className="label">Grade - Type</label>
+                    <label className="label">Class</label>
                     <input value={form.gradeType || ''} onChange={(e) => setForm((p) => ({ ...p, gradeType: e.target.value }))} className="input" placeholder="e.g. Class 11" />
                   </div>
                   <div className="col-span-3">

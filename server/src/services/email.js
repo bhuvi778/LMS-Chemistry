@@ -284,10 +284,10 @@ export const sendEnquiryReceiptToUser = (email, name, enquiry) =>
 export const sendMentorshipRequestAdminEmail = (adminEmail, studentName, details) =>
   send(
     adminEmail,
-    `New 1:1 Session Request: ${details.subject} 🎓`,
+    `New 1:1 Mentorship Request: ${details.subject} 🎓`,
     base(`
-      <h2 style="color:#1f2937;margin-top:0">New 1:1 Session Request Received 🎓</h2>
-      <p style="color:#4b5563">A student has requested a 1:1 session:</p>
+      <h2 style="color:#1f2937;margin-top:0">New 1:1 Mentorship Request Received 🎓</h2>
+      <p style="color:#4b5563">A student has requested 1:1 Mentorship:</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr style="background:#f9fafb">
           <td style="padding:10px;border:1px solid #e5e7eb;color:#374151;font-size:14px"><b>Student Name</b></td>
@@ -320,11 +320,11 @@ export const sendMentorshipRequestAdminEmail = (adminEmail, studentName, details
 export const sendMentorshipRequestStudentEmail = (studentEmail, studentName, details) =>
   send(
     studentEmail,
-    `1:1 Session Request Submitted: ${details.subject} 🚀`,
+    `1:1 Mentorship Request Submitted: ${details.subject} 🚀`,
     base(`
-      <h2 style="color:#1f2937;margin-top:0">1:1 Session Request Submitted! 🚀</h2>
+      <h2 style="color:#1f2937;margin-top:0">1:1 Mentorship Request Submitted! 🚀</h2>
       <p style="color:#4b5563">Hi <b>${studentName}</b>,</p>
-      <p style="color:#4b5563">Your request for a 1:1 session has been submitted successfully. Our team will review it and schedule a call shortly.</p>
+      <p style="color:#4b5563">Your 1:1 Mentorship request has been submitted successfully. Our team will review it and schedule a call shortly.</p>
       <h3 style="color:#1f2937;margin-bottom:8px">Request Summary:</h3>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr style="background:#f9fafb">
@@ -357,9 +357,9 @@ const mentorshipMeetingText = (meetingLink) =>
 export const sendMentorshipScheduledStudentEmail = (studentEmail, studentName, details) =>
   send(
     studentEmail,
-    `1:1 Session Scheduled: ${details.subject}`,
+    `1:1 Mentorship Scheduled: ${details.subject}`,
     base(`
-      <h2 style="color:#1f2937;margin-top:0">Your 1:1 Session is Scheduled</h2>
+      <h2 style="color:#1f2937;margin-top:0">Your 1:1 Mentorship is Scheduled</h2>
       <p style="color:#4b5563">Hi <b>${studentName}</b>, your session has been confirmed.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr style="background:#f9fafb">
@@ -393,9 +393,9 @@ export const sendMentorshipScheduledStudentEmail = (studentEmail, studentName, d
 export const sendMentorshipScheduledAdminEmail = (adminEmail, studentName, details) =>
   send(
     adminEmail,
-    `1:1 Session Scheduled for ${studentName}: ${details.subject}`,
+    `1:1 Mentorship Scheduled for ${studentName}: ${details.subject}`,
     base(`
-      <h2 style="color:#1f2937;margin-top:0">1:1 Session Scheduled</h2>
+      <h2 style="color:#1f2937;margin-top:0">1:1 Mentorship Scheduled</h2>
       <p style="color:#4b5563">A booking has been scheduled by the admin panel.</p>
       <table style="width:100%;border-collapse:collapse;margin:16px 0">
         <tr style="background:#f9fafb">

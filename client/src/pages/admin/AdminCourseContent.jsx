@@ -1380,8 +1380,18 @@ const CONTENT_TYPES_ADMIN = [
   { key: 'assignmentsPdfs',   label: 'Assignments (in Pdf)',        icon: Download,      hasVideo: false, hasPdf: true  },
   { key: 'assignmentsVideos', label: 'Assignments Solutions (In Video)', icon: Video,         hasVideo: true,  hasPdf: false },
 ];
+const VOD_CONTENT_TYPES_ADMIN = CONTENT_TYPES_ADMIN.filter((item) => ['videoClasses', 'classNotes', 'tests'].includes(item.key));
+const isSupportedVodVideoUrl = (value = '') => {
+  if (!value) return true;
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+    return host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com') || host.endsWith('.youtube-nocookie.com')
+      || host === 'mediadelivery.net' || host.endsWith('.mediadelivery.net') || host === 'bunny.net' || host.endsWith('.bunny.net')
+      || host === 'bunnycdn.com' || host.endsWith('.bunnycdn.com') || host === 'b-cdn.net' || host.endsWith('.b-cdn.net');
+  } catch { return false; }
+};
 
-function ContentTypeSection({ chapterData, setChapterData, ctKey, courseId }) {
+function ContentTypeSection({ chapterData, setChapterData, ctKey, courseId, vodOnly = false }) {
   const ct = CONTENT_TYPES_ADMIN.find((c) => c.key === ctKey);
   const items = chapterData[ctKey] || [];
   const Icon = ct.icon;
@@ -1527,7 +1537,7 @@ function ContentTypeSection({ chapterData, setChapterData, ctKey, courseId }) {
               {ct.hasVideo && (
                 <input
                   className="input !py-1.5 !text-sm"
-                  placeholder="Video URL (YouTube / Drive / MP4)"
+                  placeholder={vodOnly ? 'YouTube or Bunny.net video URL' : 'Video URL (YouTube / Drive / MP4)'}
                   value={item.videoUrl || ''}
                   onChange={(e) => updateItem(idx, 'videoUrl', e.target.value)}
                 />
@@ -1608,7 +1618,7 @@ function ContentTypeSection({ chapterData, setChapterData, ctKey, courseId }) {
   );
 }
 
-function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted }) {
+function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted, vodOnly = false }) {
   const [open, setOpen] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   const [data, setData] = useState(() => ({
@@ -1646,6 +1656,10 @@ function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted }) {
 
   const save = async () => {
     if (!data.title.trim()) { toast.error('Chapter title required'); return; }
+    if (vodOnly) {
+      const invalidVideo = (data.videoClasses || []).find((item) => !isSupportedVodVideoUrl(item.videoUrl));
+      if (invalidVideo) { toast.error(`“${invalidVideo.title || 'Recorded video'}” must use a YouTube or Bunny.net URL`); return; }
+    }
     setSaving(true);
     try {
       const res = await api.put(
@@ -1726,7 +1740,7 @@ function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted }) {
 
       {showPreview && !open && (
         <div className="px-5 py-4 bg-slate-50/30 space-y-3 border-b border-slate-100 animate-in fade-in duration-200">
-          {CONTENT_TYPES_ADMIN.map((ct) => {
+          {(vodOnly ? VOD_CONTENT_TYPES_ADMIN : CONTENT_TYPES_ADMIN).map((ct) => {
             const items = chapter[ct.key] || [];
             if (items.length === 0) return null;
             const Icon = ct.icon;
@@ -1794,13 +1808,14 @@ function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted }) {
           </div>
 
           <div className="space-y-3">
-            {CONTENT_TYPES_ADMIN.map((ct) => (
+            {(vodOnly ? VOD_CONTENT_TYPES_ADMIN : CONTENT_TYPES_ADMIN).map((ct) => (
               <ContentTypeSection
                 key={ct.key}
                 chapterData={data}
                 setChapterData={setData}
                 ctKey={ct.key}
                 courseId={courseId}
+                vodOnly={vodOnly}
               />
             ))}
           </div>
@@ -1818,7 +1833,7 @@ function ChapterEditor({ chapter, subjectId, courseId, onSaved, onDeleted }) {
   );
 }
 
-function SubjectEditor({ subject, courseId, onUpdated, onDeleted, isFirst, isLast, onMoveUp, onMoveDown }) {
+function SubjectEditor({ subject, courseId, onUpdated, onDeleted, isFirst, isLast, onMoveUp, onMoveDown, vodOnly = false }) {
   const [open, setOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(true);
   const [editName, setEditName] = useState(subject.name);
@@ -1965,6 +1980,7 @@ function SubjectEditor({ subject, courseId, onUpdated, onDeleted, isFirst, isLas
                   setChapters((prev) => prev.map((c) => c._id === updated._id ? updated : c));
                 }}
                 onDeleted={(id) => setChapters((prev) => prev.filter((c) => c._id !== id))}
+                vodOnly={vodOnly}
               />
             ))}
 
@@ -1988,7 +2004,7 @@ function SubjectEditor({ subject, courseId, onUpdated, onDeleted, isFirst, isLas
   );
 }
 
-function SubjectsTab({ courseId }) {
+function SubjectsTab({ courseId, vodOnly = false }) {
   const [subjects, setSubjects] = useState([]);
   const [loading, setLoading] = useState(true);
   const [newSubjectName, setNewSubjectName] = useState('');
@@ -2061,7 +2077,7 @@ function SubjectsTab({ courseId }) {
         <div>
           <h2 className="font-bold text-slate-800 text-lg">Subjects &amp; Chapters</h2>
           <p className="text-sm text-slate-500">
-            Organize course content into subjects → chapters → content types (Video, Notes, Tests, DPPs, etc.)
+            {vodOnly ? 'Organize guided VOD content into subjects → chapters → Recorded Videos, Class Notes and Tests.' : 'Organize course content into subjects → chapters → content types (Video, Notes, Tests, DPPs, etc.)'}
           </p>
         </div>
       </div>
@@ -2083,6 +2099,7 @@ function SubjectsTab({ courseId }) {
             onMoveDown={() => moveSubject(index, 'down')}
             onUpdated={(updated) => setSubjects((prev) => prev.map((s) => s._id === updated._id ? updated : s))}
             onDeleted={(id) => setSubjects((prev) => prev.filter((s) => s._id !== id))}
+            vodOnly={vodOnly}
           />
         ))}
       </div>
@@ -2127,7 +2144,7 @@ function AssignTestsTab({ courseId }) {
         api.get('/tests/admin/series'),
         api.get(`/courses/${courseId}`),
       ]);
-      setAllTests(testsRes.data);
+      setAllTests((testsRes.data || []).filter((test) => !['chem_labs', 'vedic_maths'].includes(test.testType)));
       setAllSeries(seriesRes.data);
       const course = courseRes.data;
       setAssigned({
@@ -2404,7 +2421,7 @@ function DailyPlanTab({ course }) {
 
     // Fetch tests
     api.get('/tests/admin/tests')
-      .then((res) => setTests(res.data || []))
+      .then((res) => setTests((res.data || []).filter((test) => !['chem_labs', 'vedic_maths'].includes(test.testType))))
       .catch(() => {});
 
     api.get(`/admin/live-classes?course=${courseId}`)
@@ -2735,6 +2752,8 @@ export default function AdminCourseContent() {
       setCourseName(r.data.title);
       if (r.data.isPowerCourse) {
         setTab(requestedContentTab || 'daily-plan');
+      } else if (r.data.isVodCourse) {
+        setTab('subjects');
       } else if (requestedContentTab) {
         setTab(requestedContentTab);
       }
@@ -2747,7 +2766,9 @@ export default function AdminCourseContent() {
 	        { k: 'live', l: 'Live Classes', icon: Video },
 	        { k: 'announcements', l: 'Announcements', icon: Bell },
 	      ]
-    : [
+    : course?.isVodCourse
+      ? [{ k: 'subjects', l: 'Videos · Notes · Tests', icon: Layers }]
+      : [
         { k: 'subjects', l: 'Subjects & Chapters', icon: Layers },
         { k: 'lessons', l: 'Video Classes', icon: PlayCircle },
 	        { k: 'pdfs', l: 'PDF / Notes', icon: FileText },
@@ -2759,10 +2780,10 @@ export default function AdminCourseContent() {
   return (
     <div>
       <div className="mb-6">
-        <Link to={course?.isPowerCourse ? "/admin/power-batch" : "/admin/courses"} className="text-sm text-brand-700 font-semibold flex items-center gap-1">
-          <ArrowLeft size={14} /> Back to {course?.isPowerCourse ? 'Power Batch' : 'Courses'}
+        <Link to={course?.isPowerCourse ? "/admin/power-batch" : course?.isVodCourse ? "/admin/vod-batch" : "/admin/courses"} className="text-sm text-brand-700 font-semibold flex items-center gap-1">
+          <ArrowLeft size={14} /> Back to {course?.isPowerCourse ? 'Power Batch' : course?.isVodCourse ? 'VOD Batch' : 'Courses'}
         </Link>
-        <h1 className="font-display text-3xl font-extrabold mt-2">Course Content</h1>
+        <h1 className="font-display text-3xl font-extrabold mt-2">{course?.isVodCourse ? 'VOD Batch Content' : 'Course Content'}</h1>
         {courseName && (
           <p className="text-slate-500 mt-0.5">
             Managing: <span className="font-semibold text-slate-700">{courseName}</span>
@@ -2788,7 +2809,7 @@ export default function AdminCourseContent() {
       </div>
 
       {tab === 'daily-plan' && course && <DailyPlanTab course={course} />}
-      {tab === 'subjects' && <SubjectsTab courseId={courseId} />}
+      {tab === 'subjects' && <SubjectsTab courseId={courseId} vodOnly={course?.isVodCourse === true} />}
       {tab === 'lessons' && <LessonsTab courseId={courseId} />}
       {tab === 'pdfs' && <PdfsTab courseId={courseId} />}
       {tab === 'assign-tests' && <AssignTestsTab courseId={courseId} />}

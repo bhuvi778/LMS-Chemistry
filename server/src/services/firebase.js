@@ -2,13 +2,19 @@ import admin from 'firebase-admin';
 
 let initialized = false;
 
+export const isFcmConfigured = () => Boolean(
+  process.env.FIREBASE_PROJECT_ID
+  && process.env.FIREBASE_CLIENT_EMAIL
+  && process.env.FIREBASE_PRIVATE_KEY
+);
+
 const getApp = () => {
   if (initialized) return admin;
   const projectId = process.env.FIREBASE_PROJECT_ID;
   const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
   const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n');
 
-  if (!projectId || !clientEmail || !privateKey) {
+  if (!isFcmConfigured()) {
     console.warn('[Firebase] FCM not configured – push notifications disabled');
     return null;
   }
@@ -85,13 +91,14 @@ export const sendPushToMany = async (fcmTokens, payload) => {
       },
       android: {
         notification: {
-          sound: 'default'
+          ...(payload.silent ? {} : { sound: 'default' }),
+          ...(payload.vibrate === false ? { defaultVibrateTimings: false } : {})
         }
       },
       apns: {
         payload: {
           aps: {
-            sound: 'default'
+            ...(payload.silent ? {} : { sound: 'default' })
           }
         }
       },
@@ -102,11 +109,13 @@ export const sendPushToMany = async (fcmTokens, payload) => {
           body: payload.body,
           icon: '/icons/icon-192x192.png',
           badge: '/icons/badge-72x72.png',
-          sound: 'default',
+          silent: Boolean(payload.silent),
+          ...(!payload.silent && payload.vibrate !== false ? { vibrate: [180, 80, 180] } : {}),
+          ...(payload.tag ? { tag: payload.tag, renotify: false } : {}),
           ...(payload.image && { image: payload.image }),
         },
-        ...(payload.image && {
-          data: { image: payload.image }
+        ...((payload.image || payload.tag) && {
+          data: { ...(payload.image ? { image: payload.image } : {}), ...(payload.tag ? { tag: payload.tag } : {}) }
         })
       },
     }));

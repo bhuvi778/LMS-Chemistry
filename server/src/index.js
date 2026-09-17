@@ -37,9 +37,20 @@ import powerCourseRoutes from './routes/powerCourse.routes.js';
 import dailyTargetRoutes from './routes/dailyTarget.routes.js';
 import ytPlaylistRoutes from './routes/ytPlaylist.routes.js';
 import settingsRoutes from './routes/settings.routes.js';
+import toolContentRoutes from './routes/toolContent.routes.js';
+import dictionaryRoutes from './routes/dictionary.routes.js';
+import skillCourseRoutes from './routes/skillCourse.routes.js';
+import prepArenaRoutes from './routes/prepArena.routes.js';
+import aiClassroomRoutes from './routes/aiClassroom.routes.js';
+import storeRoutes from './routes/store.routes.js';
+import pomodoroRoutes from './routes/pomodoro.routes.js';
+import { seedDictionaryTerms } from './controllers/dictionary.controller.js';
+import { seedSkillCourses } from './services/skillCourseSeed.js';
 import { notFound, errorHandler } from './middleware/error.js';
 import { attachLiveSocket } from './liveSocket.js';
 import { startNotificationScheduler } from './services/notificationScheduler.js';
+import { startPomodoroScheduler } from './services/pomodoroScheduler.js';
+import { startAccountInactivityScheduler } from './services/accountInactivityScheduler.js';
 
 dotenv.config();
 
@@ -49,7 +60,14 @@ const __dirname = path.dirname(__filename);
 const app = express();
 
 app.use(cors({ origin: process.env.CLIENT_URL || '*', credentials: true }));
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({
+  // Test Bank payloads can contain many rich-text questions and formulas.
+  // Images are uploaded separately, while this higher limit keeps large tests editable.
+  limit: '10mb',
+  verify: (req, _res, buffer) => {
+    if (req.originalUrl === '/api/payment/razorpay/webhook') req.rawBody = Buffer.from(buffer);
+  },
+}));
 app.use(morgan('dev'));
 
 // Serve uploaded files (videos, PDFs)
@@ -88,6 +106,13 @@ app.use('/api/power-courses', powerCourseRoutes);
 app.use('/api/daily-targets', dailyTargetRoutes);
 app.use('/api/yt-playlists', ytPlaylistRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/tool-content', toolContentRoutes);
+app.use('/api/dictionary', dictionaryRoutes);
+app.use('/api/skill-courses', skillCourseRoutes);
+app.use('/api/prep-arena', prepArenaRoutes);
+app.use('/api/ai-classroom', aiClassroomRoutes);
+app.use('/api/store', storeRoutes);
+app.use('/api/pomodoro', pomodoroRoutes);
 
 app.use(notFound);
 app.use(errorHandler);
@@ -103,6 +128,18 @@ mongoose
   .then(async () => {
     console.log('✅ MongoDB connected');
     try {
+      await seedDictionaryTerms();
+      console.log('✅ Chemistry dictionary defaults ready');
+    } catch (err) {
+      console.error('[Dictionary] Failed to seed defaults:', err.message);
+    }
+    try {
+      await seedSkillCourses();
+      console.log('✅ Skill course defaults ready');
+    } catch (err) {
+      console.error('[Skill Courses] Failed to seed defaults:', err.message);
+    }
+    try {
       const User = mongoose.model('User');
       const res = await User.updateMany(
         { isEmailVerified: { $exists: false } },
@@ -117,6 +154,8 @@ mongoose
     server.listen(PORT, () => {
       console.log(`🚀 API + WebRTC on http://localhost:${PORT}`);
       startNotificationScheduler();
+      startPomodoroScheduler();
+      startAccountInactivityScheduler();
     });
   })
   .catch((err) => {

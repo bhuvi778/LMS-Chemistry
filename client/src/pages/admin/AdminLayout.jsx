@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Component, useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
 import NotificationBell from '../../components/NotificationBell.jsx';
@@ -40,6 +40,13 @@ import {
   Flag,
   Shield,
   Youtube,
+  Beaker,
+  Atom,
+  GraduationCap,
+  Microscope,
+  BrainCircuit,
+  Store,
+  Timer,
 } from 'lucide-react';
 
 const groups = [
@@ -50,6 +57,7 @@ const groups = [
       { to: '/admin/categories', label: 'Categories', icon: Layers },
       { to: '/admin/courses', label: 'Courses', icon: BookOpen },
       { to: '/admin/power-batch', label: 'Power Batch', icon: Flame },
+      { to: '/admin/vod-batch', label: 'VOD Batch', icon: Video, badge: 'NEW' },
       { to: '/admin/live-classes', label: 'Live Classes', icon: Video },
       { to: '/admin/yt-lectures', label: 'YT Lectures', icon: Youtube },
       { to: '/admin/ebooks', label: 'Library', icon: Library },
@@ -67,11 +75,38 @@ const groups = [
     ],
   },
   {
+    title: 'Ace E- Store',
+    icon: Store,
+    isDirect: true,
+    items: [{ to: '/admin/ace-store', label: 'Ace E- Store', icon: Store, badge: 'NEW' }],
+  },
+  {
+    title: 'Ace Chem Tools',
+    icon: Beaker,
+    items: [
+      { to: '/admin/chem-tools/content', label: 'Manage Tool Content', icon: ClipboardList },
+      { to: '/admin/chem-tools/periodic-table-content', label: 'Manage Periodic Table', icon: Atom, badge: 'NEW' },
+      { to: '/admin/chem-tools/dictionary-content', label: 'Manage Dictionary', icon: BookMarked },
+    ],
+  },
+  {
+    title: 'Ace Skills',
+    icon: GraduationCap,
+    items: [
+      { to: '/admin/ace-skills/chem-labs', label: 'Chem Labs', icon: Microscope, badge: 'NEW' },
+      { to: '/admin/ace-skills/vedic-maths', label: 'Vedic Maths', icon: BrainCircuit },
+      { to: '/admin/ace-skills/ai-classroom', label: 'AI Classroom', icon: Sparkles, badge: 'GenZ' },
+      { to: '/admin/ace-skills/enrollments', label: 'Enrollments', icon: Users },
+      { to: '/admin/ace-skills/analytics', label: 'Analytics', icon: BarChart2 },
+    ],
+  },
+  {
     title: 'Practice',
     icon: ListChecks,
     items: [
       { to: '/admin/test-series', label: 'Test Series', icon: ListChecks },
-      { to: '/admin/tests', label: 'Test Bank', icon: ClipboardList },
+      { to: '/admin/tests', label: 'Test Bank', icon: ClipboardList, exact: true },
+      { to: '/admin/tests/reports', label: 'Report', icon: BarChart2 },
       { to: '/admin/daily-targets', label: 'Daily Target', icon: Clock },
       { to: '/admin/reported-questions', label: 'Reported Questions', icon: Flag },
     ],
@@ -89,6 +124,7 @@ const groups = [
     items: [
       { to: '/admin/students', label: 'Students', icon: Users },
       { to: '/admin/enrollments', label: 'Enrollments', icon: FileText },
+      { to: '/admin/sales/subscriptions', label: 'Subscription', icon: CreditCard },
       { to: '/admin/coupons', label: 'Coupons', icon: Tag },
       { to: '/admin/subscribers', label: 'Subscribers', icon: Mail },
       { to: '/admin/sales/push-notification', label: 'Push Notification', icon: Bell },
@@ -110,6 +146,12 @@ const groups = [
     ],
   },
   {
+    title: 'Pomodoro',
+    icon: Timer,
+    isDirect: true,
+    items: [{ to: '/admin/pomodoro', label: 'Pomodoro', icon: Timer, badge: 'LATEST' }],
+  },
+  {
     title: 'Stats',
     icon: BarChart2,
     items: [
@@ -122,10 +164,40 @@ const groups = [
     title: 'Security',
     icon: Shield,
     items: [
-      { to: '/admin/security', label: 'Device & Sessions', icon: Shield },
+      { to: '/admin/security', label: 'Admin & Sessions', icon: Shield },
     ],
   },
 ];
+
+class AdminPageErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Admin page render failed', error, info);
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+    return (
+      <div className="mx-auto mt-12 max-w-xl rounded-3xl border border-rose-100 bg-white p-8 text-center shadow-sm">
+        <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-600"><Shield size={22} /></span>
+        <h2 className="mt-4 text-xl font-black text-slate-900">Admin page could not open</h2>
+        <p className="mt-2 text-sm text-slate-500">Your admin session is safe. Reload this page or return to the dashboard.</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button type="button" onClick={() => window.location.reload()} className="rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-black text-white">Reload page</button>
+          <Link to="/admin" className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-black text-slate-600">Dashboard</Link>
+        </div>
+      </div>
+    );
+  }
+}
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();
@@ -176,7 +248,7 @@ export default function AdminLayout() {
     const initialOpen = {};
     groups.forEach((group) => {
       const hasActiveChild = group.items.some(
-        (item) => location.pathname === item.to || location.pathname.startsWith(item.to + '/')
+        (item) => location.pathname === item.to || (!item.exact && location.pathname.startsWith(item.to + '/'))
       );
       if (hasActiveChild) initialOpen[group.title] = true;
     });
@@ -209,7 +281,7 @@ export default function AdminLayout() {
   const currentPageLabel = (() => {
     for (const g of groups) {
       for (const item of g.items) {
-        if (location.pathname === item.to || location.pathname.startsWith(item.to + '/')) return item.label;
+        if (location.pathname === item.to || (!item.exact && location.pathname.startsWith(item.to + '/'))) return item.label;
       }
     }
     return 'Dashboard';
@@ -247,8 +319,12 @@ export default function AdminLayout() {
         {groups.map((group) => {
           const isOpen = !!openGroups[group.title];
           const hasActiveChild = group.items.some(
-            (item) => location.pathname === item.to || location.pathname.startsWith(item.to + '/')
+            (item) => location.pathname === item.to || (!item.exact && location.pathname.startsWith(item.to + '/'))
           );
+          if (group.isDirect && group.items.length === 1) {
+            const item = group.items[0];
+            return <NavLink key={group.title} to={item.to} onClick={() => setSidebarOpen(false)} className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-sm font-semibold transition-all ${hasActiveChild ? 'bg-gradient-to-r from-brand-500 to-violet-600 text-white shadow-md' : 'text-slate-400 hover:bg-white/5 hover:text-white'}`}><span className="flex items-center gap-3"><item.icon size={16} /><span>{item.label}</span></span>{item.badge && <sup className={`rounded px-1 py-0.5 text-[8px] font-black leading-none ${hasActiveChild ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-300'}`}>{item.badge}</sup>}</NavLink>;
+          }
           return (
             <div key={group.title}>
               <button
@@ -269,7 +345,7 @@ export default function AdminLayout() {
               {isOpen && (
                 <div className="mt-0.5 mb-1 space-y-0.5 pl-2">
                   {group.items.map((item) => {
-                    const isItemActive = location.pathname === item.to || location.pathname.startsWith(item.to + '/');
+                    const isItemActive = location.pathname === item.to || (!item.exact && location.pathname.startsWith(item.to + '/'));
                     return (
                       <NavLink
                         key={item.to}
@@ -280,7 +356,15 @@ export default function AdminLayout() {
                           : 'text-slate-500 hover:text-slate-200 hover:bg-white/5'
                           }`}
                       >
-                        <item.icon size={13} /> {item.label}
+                        <item.icon size={13} />
+                        <span className="inline-flex items-start gap-1">
+                          <span>{item.label}</span>
+                          {item.badge && (
+                            <sup className={`rounded px-1 py-0.5 text-[8px] font-black leading-none ${isItemActive ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-300'}`}>
+                              {item.badge}
+                            </sup>
+                          )}
+                        </span>
                       </NavLink>
                     );
                   })}
@@ -373,7 +457,9 @@ export default function AdminLayout() {
 
         {/* Page content */}
         <main ref={mainRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8">
-          <Outlet />
+          <AdminPageErrorBoundary key={location.pathname}>
+            <Outlet />
+          </AdminPageErrorBoundary>
         </main>
       </div>
     </div>

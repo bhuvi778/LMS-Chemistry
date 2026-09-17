@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { protect, adminOnly } from '../middleware/auth.js';
+import { requirePaymentReadyProfile } from '../utils/profileCompletion.js';
 import {
   submitBankTransfer,
   updateBankTransfer,
@@ -17,11 +18,11 @@ const router = Router();
 router.get('/fee', asyncHandler(async (req, res) => {
   const base = Number(req.query.amount) || 0;
   const fee = calcHandlingFee(base);
-  res.json({ baseAmount: base, handlingFee: fee, totalAmount: base + fee });
+  res.json({ baseAmount: base, handlingFee: fee, handlingFeeRate: 0.03, totalAmount: Math.round((base + fee) * 100) / 100 });
 }));
 
 // Student routes
-router.post('/', protect, submitBankTransfer);
+router.post('/', protect, requirePaymentReadyProfile, submitBankTransfer);
 router.put('/:id', protect, updateBankTransfer);
 router.get('/me', protect, myBankTransfers);
 

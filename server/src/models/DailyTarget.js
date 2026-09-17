@@ -49,5 +49,7 @@ const dailyTargetSchema = new mongoose.Schema(
 );
 
 dailyTargetSchema.index({ isActive: 1, startDate: 1, endDate: 1, loopEnabled: 1, priority: -1 });
+dailyTargetSchema.index({ priority: -1, startDate: 1, createdAt: -1 });
+dailyTargetSchema.index({ autoSchedule: 1, dayNumber: 1, createdAt: 1 });
 
 export default mongoose.model('DailyTarget', dailyTargetSchema);

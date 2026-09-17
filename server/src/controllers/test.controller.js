@@ -1,4 +1,5 @@
 import asyncHandler from 'express-async-handler';
+import mongoose from 'mongoose';
 import Test from '../models/Test.js';
 import TestSeries from '../models/TestSeries.js';
 import TestSeriesEnrollment from '../models/TestSeriesEnrollment.js';
@@ -12,6 +13,11 @@ import User from '../models/User.js';
 import CoinRedemption from '../models/CoinRedemption.js';
 import RevisionQuestion from '../models/RevisionQuestion.js';
 import DailyTarget from '../models/DailyTarget.js';
+import SkillCourse from '../models/SkillCourse.js';
+import SkillCourseProgress from '../models/SkillCourseProgress.js';
+import { isIdentityVerified } from '../services/identityVerification.service.js';
+import SkillModuleEnrollment from '../models/SkillModuleEnrollment.js';
+import SkillSectionEnrollment from '../models/SkillSectionEnrollment.js';
 import { generateReportCardPDF } from '../services/reportCard.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -71,7 +77,34 @@ const normalizeTestPayload = (payload = {}, { partial = false } = {}) => {
   if (!partial || Object.prototype.hasOwnProperty.call(normalized, 'resumeOnExit')) {
     output.resumeOnExit = normalized.resumeOnExit === true;
   }
+  if (!partial || Object.prototype.hasOwnProperty.call(normalized, 'enableCalculator')) {
+    output.enableCalculator = normalized.enableCalculator === true;
+  }
+  if (!partial || Object.prototype.hasOwnProperty.call(normalized, 'enableWatermark')) {
+    output.enableWatermark = normalized.enableWatermark === true;
+  }
   return output;
+};
+
+const assertValidTestSchedule = ({ testType, liveStartDate, liveEndDate }) => {
+  if (!SCHEDULED_TEST_TYPES.has(testType)) return;
+  const start = liveStartDate ? new Date(liveStartDate) : null;
+  const end = liveEndDate ? new Date(liveEndDate) : null;
+  if (testType === 'live_test' && (!start || !end)) {
+    const error = new Error('Live Test start and end time are required');
+    error.statusCode = 400;
+    throw error;
+  }
+  if ((start && Number.isNaN(start.getTime())) || (end && Number.isNaN(end.getTime()))) {
+    const error = new Error('Test availability date is invalid');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (start && end && end <= start) {
+    const error = new Error('Test end time must be after its start time');
+    error.statusCode = 400;
+    throw error;
+  }
 };
 
 const getAttemptTestId = (attempt) => attempt?.test?._id || attempt?.test;
@@ -122,12 +155,210 @@ const isAnsweredPracticeQuestion = (selected) => {
 };
 
 const PRACTICE_TEST_TYPES = new Set(['quiz', 'live_test', 'infinite_practice', 'previous_paper']);
+const SKILL_TEST_TYPES = new Set(['chem_labs', 'vedic_maths']);
+const LOGIN_REQUIRED_PREP_TEST_TYPES = new Set(['quiz', 'infinite_practice', 'previous_paper']);
+const ADMIN_LIST_TEST_TYPES = new Set([
+  'test_series', 'previous_paper', 'quiz', 'live_test', 'infinite_practice', 'loop',
+  'chem_labs', 'vedic_maths',
+]);
+const SCHEDULED_TEST_TYPES = new Set(['live_test', 'daily_target', 'test_series']);
+
+const assertStudentTestAvailability = (test, user) => {
+  if (user?.role === 'admin') return;
+  if (test?.isPublished === false || test?.isActive === false) {
+    const error = new Error('This test has not been released to students yet');
+    error.statusCode = 403;
+    throw error;
+  }
+  if (!SCHEDULED_TEST_TYPES.has(test?.testType)) return;
+  const now = new Date();
+  const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
+  const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
+  if (start && now < start) {
+    const error = new Error(`This test will open on ${start.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`);
+    error.statusCode = 403;
+    throw error;
+  }
+  if (end && now > end) {
+    const error = new Error('This test availability window has ended');
+    error.statusCode = 403;
+    throw error;
+  }
+};
+
+const assertValidTestSeriesMembers = async (items = []) => {
+  const rawIds = (Array.isArray(items) ? items : []).map((item) => item?.test?._id || item?.test);
+  const ids = [...new Set(rawIds.map(String))];
+  if (rawIds.some((id) => !mongoose.isValidObjectId(id))) {
+    const error = new Error('Every Test Series item must reference a valid Test Bank test');
+    error.statusCode = 400;
+    throw error;
+  }
+  if (!ids.length) return;
+  const matchingCount = await Test.countDocuments({
+    _id: { $in: ids },
+    testType: 'test_series',
+  });
+  if (matchingCount !== ids.length) {
+    const error = new Error('Test Series can contain only tests created with the Test Series type');
+    error.statusCode = 400;
+    throw error;
+  }
+};
+
+const serializeStudentTestSeries = (series) => {
+  const output = typeof series?.toObject === 'function' ? series.toObject() : { ...series };
+  output.tests = (output.tests || []).filter((item) => item?.test?.testType === 'test_series');
+  return output;
+};
+
+const skillModuleIsComplete = (courseType, module, row) => {
+  const tasks = [];
+  if (module.videoUrl) tasks.push('videoCompleted');
+  if (module.notesUrl || module.notesHtml) tasks.push('notesCompleted');
+  if (courseType === 'chem_labs' && module.viva?.length) tasks.push('vivaCompleted');
+  if ((module.quiz?.source === 'test_bank' && module.quiz?.testBankTest) || module.quiz?.questions?.length) tasks.push('quizPassed');
+  return tasks.length > 0 && tasks.every((task) => row?.[task] === true);
+};
+
+const assertSkillTestAccess = async (test, user) => {
+  if (!SKILL_TEST_TYPES.has(test?.testType) || user?.role === 'admin') return;
+  if (!user) {
+    const error = new Error('Login required to access this skill test');
+    error.statusCode = 401;
+    throw error;
+  }
+  if (test.isPublished === false || test.isActive === false) {
+    const error = new Error('This skill test is not currently available');
+    error.statusCode = 404;
+    throw error;
+  }
+  const [progress, assignedCourse] = await Promise.all([
+    SkillCourseProgress.findOne({ user: user._id, courseType: test.testType, accessGranted: { $ne: false } }),
+    SkillCourse.findOne({
+      type: test.testType,
+      isPublished: true,
+      $or: [
+        { 'modules.quiz.testBankTest': test._id },
+        { 'finalTest.testBankTest': test._id },
+      ],
+    }),
+  ]);
+  if (!progress || !assignedCourse) {
+    const error = new Error('This test is not assigned to your skill course');
+    error.statusCode = 403;
+    throw error;
+  }
+  const linkedModule = assignedCourse.modules.find((module) => String(module.quiz?.testBankTest || '') === String(test._id));
+  const isFinalTest = String(assignedCourse.finalTest?.testBankTest || '') === String(test._id);
+  if (!isFinalTest && (!linkedModule || linkedModule.isPublished === false)) {
+    const error = new Error('This test is not assigned to a published course module');
+    error.statusCode = 403;
+    throw error;
+  }
+  const hasFullSkillAccess = Boolean(
+    progress.fullAccessGranted || (progress.accessGrantedBy && progress.enrollmentSource !== 'self' && progress.enrollmentSource !== 'payment')
+  );
+  const linkedSection = !isFinalTest && linkedModule
+    ? assignedCourse.levels.find((item) => item.key === linkedModule.sectionKey)
+    : null;
+  if (!isFinalTest && linkedModule?.accessType === 'paid' && linkedSection?.accessType === 'paid' && !hasFullSkillAccess) {
+    const [sectionEnrollment, legacyModuleEnrollment] = await Promise.all([
+      SkillSectionEnrollment.findOne({
+        student: user._id,
+        courseType: assignedCourse.type,
+        sectionKey: linkedSection.key,
+        accessGranted: { $ne: false },
+        $or: [{ validUntil: null }, { validUntil: { $gte: new Date() } }],
+      }).lean(),
+      SkillModuleEnrollment.findOne({
+        student: user._id,
+        courseType: assignedCourse.type,
+        moduleId: linkedModule._id,
+        accessGranted: { $ne: false },
+        $or: [{ validUntil: null }, { validUntil: { $gte: new Date() } }],
+      }).lean(),
+    ]);
+    if (!sectionEnrollment && !legacyModuleEnrollment) {
+      const error = new Error(`Purchase ${linkedSection.title} before opening its paid test`);
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+  if (isFinalTest) {
+    const publishedModules = assignedCourse.modules.filter((module) => module.isPublished !== false);
+    const modulesReady = publishedModules.length > 0 && publishedModules
+      .every((module) => skillModuleIsComplete(
+        assignedCourse.type,
+        module,
+        progress.modules.find((row) => String(row.moduleId) === String(module._id)),
+      ));
+    if (!modulesReady) {
+      const error = new Error('Complete every module before the final Vedic Maths test');
+      error.statusCode = 403;
+      throw error;
+    }
+  }
+};
+
+const syncSkillTestProgress = async ({ test, attempt, userId }) => {
+  if (!SKILL_TEST_TYPES.has(test?.testType)) return;
+  const course = await SkillCourse.findOne({
+    type: test.testType,
+    isPublished: true,
+    $or: [
+      { 'modules.quiz.testBankTest': test._id },
+      { 'finalTest.testBankTest': test._id },
+    ],
+  });
+  const progress = await SkillCourseProgress.findOne({ user: userId, courseType: test.testType, accessGranted: { $ne: false } });
+  if (!course || !progress) return;
+
+  const linkedModule = course.modules.find((module) => String(module.quiz?.testBankTest || '') === String(test._id));
+  const linkedAssessment = linkedModule?.quiz || course.finalTest;
+  const passed = Number(test.passMarks) > 0
+    ? Number(attempt.scored) >= Number(test.passMarks)
+    : Number(attempt.percentage) >= Number(linkedAssessment?.passPercentage || 60);
+
+  if (linkedModule) {
+    let row = progress.modules.find((item) => String(item.moduleId) === String(linkedModule._id));
+    if (!row) {
+      progress.modules.push({ moduleId: linkedModule._id });
+      row = progress.modules[progress.modules.length - 1];
+    }
+    row.quizScore = attempt.scored;
+    row.quizTotal = attempt.totalMarks;
+    row.quizPercentage = attempt.percentage;
+    row.quizPassed = passed || row.quizPassed;
+    row.quizAttempts = (row.quizAttempts || 0) + 1;
+    if (skillModuleIsComplete(course.type, linkedModule, row)) row.completedAt = row.completedAt || new Date();
+  } else if (course.type === 'vedic_maths' && String(course.finalTest?.testBankTest || '') === String(test._id)) {
+    progress.finalEvaluation.score = attempt.scored;
+    progress.finalEvaluation.total = attempt.totalMarks;
+    progress.finalEvaluation.percentage = attempt.percentage;
+    progress.finalEvaluation.passed = passed || progress.finalEvaluation.passed;
+    progress.finalEvaluation.attempts = (progress.finalEvaluation.attempts || 0) + 1;
+    progress.finalEvaluation.submittedAt = new Date();
+    if (passed) progress.completedAt = progress.completedAt || new Date();
+    if (passed && course.certificateEnabled !== false && !progress.certificate.number && await isIdentityVerified(userId)) {
+      const issuedAt = progress.completedAt;
+      progress.certificate.number = `ACE-VM-${issuedAt.getFullYear()}-${String(userId).slice(-6).toUpperCase()}-${String(progress._id).slice(-5).toUpperCase()}`;
+      progress.certificate.issuedAt = issuedAt;
+    }
+  }
+  await progress.save();
+};
 
 // ─── ADMIN: Test CRUD ─────────────────────────────────────────────────────────
-export const adminListTests = asyncHandler(async (_req, res) => {
+export const adminListTests = asyncHandler(async (req, res) => {
+  const requestedType = String(req.query.testType || '').trim();
+  if (requestedType && !ADMIN_LIST_TEST_TYPES.has(requestedType)) {
+    res.status(400);
+    throw new Error('Invalid test type filter');
+  }
   const dailyTargetTestIds = await DailyTarget.distinct('test', { targetType: 'custom_test', test: { $ne: null } });
   const tests = await Test.find({
-    testType: { $ne: 'daily_target' },
+    testType: requestedType || { $ne: 'daily_target' },
     _id: { $nin: dailyTargetTestIds },
   })
     .sort({ order: 1, createdAt: -1 })
@@ -155,6 +386,7 @@ export const adminCreateTest = asyncHandler(async (req, res) => {
     isDailyTest: req.body.isDailyTest === true,
     order: Number(req.body.order) || 0,
   });
+  assertValidTestSchedule(body);
   if (!body.slug) body.slug = makeSlug(body.title || 'test');
   const test = await Test.create(body);
   res.status(201).json(test);
@@ -171,6 +403,23 @@ export const adminUpdateTest = asyncHandler(async (req, res) => {
     ...req.body,
     testType: req.body.testType || test.testType,
   }, { partial: true });
+  const linkedCourse = await SkillCourse.findOne({
+    $or: [
+      { 'modules.quiz.testBankTest': test._id },
+      { 'finalTest.testBankTest': test._id },
+    ],
+  }).select('type').lean();
+  const nextType = updatePayload.testType || test.testType;
+  assertValidTestSchedule({
+    testType: nextType,
+    liveStartDate: Object.prototype.hasOwnProperty.call(updatePayload, 'liveStartDate') ? updatePayload.liveStartDate : test.liveStartDate,
+    liveEndDate: Object.prototype.hasOwnProperty.call(updatePayload, 'liveEndDate') ? updatePayload.liveEndDate : test.liveEndDate,
+  });
+  const nextPublished = updatePayload.isPublished === undefined ? test.isPublished : updatePayload.isPublished !== false;
+  const nextActive = updatePayload.isActive === undefined ? test.isActive : updatePayload.isActive !== false;
+  if (linkedCourse && (nextType !== linkedCourse.type || !nextPublished || !nextActive)) {
+    return res.status(400).json({ message: `This test is selected in ${linkedCourse.type === 'chem_labs' ? 'Chem Labs' : 'Vedic Maths'}. Remove it from the course assessment before changing its type or status.` });
+  }
   Object.assign(test, {
     ...updatePayload,
     isFree: false,
@@ -186,25 +435,36 @@ export const adminDeleteTest = asyncHandler(async (req, res) => {
   await Test.findByIdAndDelete(req.params.id);
   // Also remove from any test series
   await TestSeries.updateMany({}, { $pull: { tests: { test: req.params.id } } });
+  await SkillCourse.updateMany({}, { $pull: { tests: req.params.id } });
+  await SkillCourse.updateMany(
+    { 'modules.quiz.testBankTest': req.params.id },
+    { $set: { 'modules.$[module].quiz.source': 'manual', 'modules.$[module].quiz.testBankTest': null } },
+    { arrayFilters: [{ 'module.quiz.testBankTest': req.params.id }] },
+  );
+  await SkillCourse.updateMany(
+    { 'finalTest.testBankTest': req.params.id },
+    { $set: { 'finalTest.source': 'manual', 'finalTest.testBankTest': null } },
+  );
   res.json({ message: 'Test deleted' });
 });
 
 // ─── ADMIN: TestSeries CRUD ───────────────────────────────────────────────────
 export const adminListTestSeries = asyncHandler(async (_req, res) => {
   const series = await TestSeries.find()
-    .sort({ createdAt: -1 })
-    .populate('tests.test', 'title durationMins totalMarks difficulty isFree questions');
+    .sort({ priority: -1, createdAt: -1 })
+    .populate('tests.test', 'title durationMins totalMarks difficulty isFree questions testType isPublished isActive liveStartDate liveEndDate');
   res.json(series);
 });
 
 export const adminGetTestSeries = asyncHandler(async (req, res) => {
   const series = await TestSeries.findById(req.params.id)
-    .populate('tests.test', 'title durationMins totalMarks difficulty isFree questions');
+    .populate('tests.test', 'title durationMins totalMarks difficulty isFree questions testType isPublished isActive liveStartDate liveEndDate');
   if (!series) { res.status(404); throw new Error('Test series not found'); }
   res.json(series);
 });
 
 export const adminCreateTestSeries = asyncHandler(async (req, res) => {
+  await assertValidTestSeriesMembers(req.body.tests);
   const body = { ...req.body, createdBy: req.user._id };
   if (!body.slug) body.slug = makeSlug(body.title || 'series');
   const series = await TestSeries.create(body);
@@ -212,10 +472,13 @@ export const adminCreateTestSeries = asyncHandler(async (req, res) => {
 });
 
 export const adminUpdateTestSeries = asyncHandler(async (req, res) => {
+  if (Object.prototype.hasOwnProperty.call(req.body, 'tests')) {
+    await assertValidTestSeriesMembers(req.body.tests);
+  }
   const series = await TestSeries.findByIdAndUpdate(req.params.id, req.body, {
     new: true,
     runValidators: true,
-  }).populate('tests.test', 'title durationMins totalMarks difficulty isFree');
+  }).populate('tests.test', 'title durationMins totalMarks difficulty isFree questions testType isPublished isActive liveStartDate liveEndDate');
   if (!series) { res.status(404); throw new Error('Test series not found'); }
   res.json(series);
 });
@@ -234,6 +497,65 @@ export const adminGetTestAttempts = asyncHandler(async (req, res) => {
   res.json(attempts);
 });
 
+export const adminListTestAttempts = asyncHandler(async (req, res) => {
+  const page = Math.max(1, Number(req.query.page) || 1);
+  const limit = Math.min(100, Math.max(10, Number(req.query.limit) || 50));
+  const dailyTargetTestIds = await DailyTarget.distinct('test', { targetType: 'custom_test', test: { $ne: null } });
+  const testBankIds = await Test.find({ testType: { $ne: 'daily_target' }, _id: { $nin: dailyTargetTestIds } }).distinct('_id');
+  const filter = { test: { $in: testBankIds } };
+  if (req.query.testId && mongoose.isValidObjectId(req.query.testId)) filter.test = req.query.testId;
+  if (req.query.from || req.query.to) {
+    filter.submittedAt = {};
+    if (req.query.from) filter.submittedAt.$gte = new Date(`${req.query.from}T00:00:00.000Z`);
+    if (req.query.to) filter.submittedAt.$lte = new Date(`${req.query.to}T23:59:59.999Z`);
+  }
+  const search = String(req.query.q || '').trim();
+  if (search) {
+    const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(escaped, 'i');
+    const [studentIds, testIds] = await Promise.all([
+      User.find({ $or: [{ name: pattern }, { email: pattern }, { studentId: pattern }, { phone: pattern }] }).distinct('_id'),
+      Test.find({ $or: [{ title: pattern }, { subject: pattern }] }).distinct('_id'),
+    ]);
+    filter.$or = [{ user: { $in: studentIds } }, { test: { $in: testIds } }];
+  }
+
+  const [attempts, total, summaryRows] = await Promise.all([
+    TestAttempt.find(filter)
+      .populate('user', 'name email phone studentId')
+      .populate('test', 'title testType subject totalMarks categories')
+      .populate('course', 'title')
+      .populate('testSeries', 'title')
+      .sort({ submittedAt: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    TestAttempt.countDocuments(filter),
+    TestAttempt.aggregate([
+      { $match: filter },
+      { $group: {
+        _id: null,
+        uniqueStudents: { $addToSet: '$user' },
+        averageScore: { $avg: '$percentage' },
+        highestScore: { $max: '$percentage' },
+      } },
+      { $project: { _id: 0, uniqueStudents: { $size: '$uniqueStudents' }, averageScore: 1, highestScore: 1 } },
+    ]),
+  ]);
+
+  const summary = summaryRows[0] || { uniqueStudents: 0, averageScore: 0, highestScore: 0 };
+  res.json({
+    attempts,
+    pagination: { page, limit, total, pages: Math.max(1, Math.ceil(total / limit)) },
+    summary: {
+      totalAttempts: total,
+      uniqueStudents: summary.uniqueStudents || 0,
+      averageScore: Math.round((summary.averageScore || 0) * 10) / 10,
+      highestScore: Math.round((summary.highestScore || 0) * 10) / 10,
+    },
+  });
+});
+
 // ─── PUBLIC: List Tests (portal) ─────────────────────────────────────────────
 export const publicListTests = asyncHandler(async (req, res) => {
   const { difficulty, subject, free, q, seriesId } = req.query;
@@ -241,7 +563,7 @@ export const publicListTests = asyncHandler(async (req, res) => {
   const filter = {
     isPublished: true,
     isActive: true,
-    testType: { $ne: 'daily_target' },
+    testType: { $nin: ['daily_target', 'chem_labs', 'vedic_maths', 'test_series'] },
     _id: { $nin: dailyTargetTestIds },
   };
   if (difficulty) filter.difficulty = difficulty;
@@ -299,28 +621,23 @@ export const publicGetTest = asyncHandler(async (req, res) => {
 
   if (!test) { res.status(404); throw new Error('Test not found'); }
 
-  // Check scheduled tests: don't let students start before start or after end.
-  if (['live_test', 'daily_target'].includes(test.testType)) {
-    const now = new Date();
-    const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
-    const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
-    if (start && now < start && req.user?.role !== 'admin') {
-      res.status(400);
-      throw new Error('This test has not started yet');
-    }
-    if (end && now > end && req.user?.role !== 'admin') {
-      res.status(400);
-      throw new Error('This test has ended');
-    }
-  }
+  assertStudentTestAvailability(test, req.user);
 
   // Check access: free tests open to all; paid tests need enrollment or purchase
   const isFree = test.isFree;
   const user = req.user;
 
+  // Prep Arena practice modules always need a student identity so attempts,
+  // progress, solutions and coin transactions cannot fall back to guest state.
+  if (LOGIN_REQUIRED_PREP_TEST_TYPES.has(test.testType) && !user) {
+    res.status(401);
+    throw new Error('Login required to access this Prep Arena module');
+  }
+
   if (!isFree && !user) {
     res.status(401); throw new Error('Login required to access this test');
   }
+  await assertSkillTestAccess(test, user);
 
   if (user && user.role !== 'admin' && test.attemptsAllowed > 0) {
     const previousAttemptCount = await TestAttempt.countDocuments({
@@ -341,12 +658,16 @@ export const publicGetTest = asyncHandler(async (req, res) => {
 
 // ─── PUBLIC: List Test Series ─────────────────────────────────────────────────
 export const publicListTestSeries = asyncHandler(async (req, res) => {
-  const filter = { isPublished: true, isActive: true };
+  const filter = {
+    isPublished: true,
+    isActive: true,
+    $or: [{ seriesType: 'test_series' }, { seriesType: { $exists: false } }],
+  };
   if (req.query.free === 'true') filter.isFree = true;
   const series = await TestSeries.find(filter)
-    .sort({ createdAt: -1 })
-    .populate('tests.test', 'title durationMins totalMarks difficulty isFree attemptsAllowed resumeOnExit');
-  res.json(series);
+    .sort({ priority: -1, createdAt: -1 })
+    .populate('tests.test', 'title durationMins totalMarks difficulty isFree attemptsAllowed resumeOnExit testType isPublished isActive liveStartDate liveEndDate');
+  res.json(series.map(serializeStudentTestSeries));
 });
 
 export const publicGetTestSeries = asyncHandler(async (req, res) => {
@@ -356,10 +677,10 @@ export const publicGetTestSeries = asyncHandler(async (req, res) => {
     : await TestSeries.findOne({ slug: req.params.id });
   if (!series || !series.isPublished) { res.status(404); throw new Error('Test series not found'); }
   await series.populate([
-    { path: 'tests.test', select: 'title durationMins totalMarks difficulty isFree pdfUrl examTags attemptsAllowed resumeOnExit' },
+    { path: 'tests.test', select: 'title durationMins totalMarks difficulty isFree pdfUrl examTags attemptsAllowed resumeOnExit testType isPublished isActive liveStartDate liveEndDate' },
     { path: 'reviews.student', select: 'name' },
   ]);
-  res.json(series);
+  res.json(serializeStudentTestSeries(series));
 });
 
 // ─── STUDENT: Submit Test Series Review ──────────────────────────────────────
@@ -451,6 +772,9 @@ export const submitAttempt = asyncHandler(async (req, res) => {
 
   if (!test) { res.status(404); throw new Error('Test not found'); }
 
+  await assertSkillTestAccess(test, req.user);
+  assertStudentTestAvailability(test, req.user);
+
   if (!isCourseTest && test.testType === 'infinite_practice') {
     test = syncStudentQuestionCount(test);
   }
@@ -464,21 +788,6 @@ export const submitAttempt = asyncHandler(async (req, res) => {
     if (previousAttemptCount >= test.attemptsAllowed && req.user?.role !== 'admin') {
       res.status(400);
       throw new Error('You have used all allowed attempts for this test.');
-    }
-  }
-
-  // Prevent submissions outside scheduled test window.
-  if (['live_test', 'daily_target'].includes(test.testType)) {
-    const now = new Date();
-    const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
-    const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
-    if (start && now < start && req.user?.role !== 'admin') {
-      res.status(400);
-      throw new Error('This test has not started yet');
-    }
-    if (end && now > end && req.user?.role !== 'admin') {
-      res.status(400);
-      throw new Error('This test has ended');
     }
   }
 
@@ -608,6 +917,8 @@ export const submitAttempt = asyncHandler(async (req, res) => {
     submittedAt: new Date(),
   });
 
+  await syncSkillTestProgress({ test, attempt, userId: req.user._id });
+
   // Award +2 coins for a Daily Target or an explicitly rewarded Daily Test,
   // but only once for the first completed attempt.
   if (test.testType === 'daily_target' || test.isDailyTest === true) {
@@ -660,11 +971,12 @@ export const submitAttempt = asyncHandler(async (req, res) => {
         const targetEnd = startOfDay(dailyTarget.endDate);
         windowDays = Math.max(1, Math.floor((targetEnd - targetStart) / dayMs) + 1);
       }
-      const cycleLengthDays = dailyTarget.loopEnabled
+      const loopActive = dailyTarget.loopEnabled === true && dailyTarget.autoSchedule !== true;
+      const cycleLengthDays = loopActive
         ? Math.max(windowDays, Number(dailyTarget.loopCycleDays || windowDays))
         : windowDays;
       const elapsedDays = Math.max(0, Math.floor((today - targetStart) / dayMs));
-      const cycleNumber = dailyTarget.loopEnabled ? Math.floor(elapsedDays / cycleLengthDays) + 1 : 1;
+      const cycleNumber = loopActive ? Math.floor(elapsedDays / cycleLengthDays) + 1 : 1;
       const currentCycleStart = new Date(targetStart);
       currentCycleStart.setDate(targetStart.getDate() + ((cycleNumber - 1) * cycleLengthDays));
 
@@ -940,6 +1252,13 @@ export const spendCoinForTest = asyncHandler(async (req, res) => {
   if (!test) {
     res.status(404);
     throw new Error('Test not found');
+  }
+
+  await assertSkillTestAccess(test, user);
+  assertStudentTestAvailability(test, user);
+
+  if (SKILL_TEST_TYPES.has(test.testType)) {
+    return res.json({ ok: true, coins: user.coins, coinsSpent: 0 });
   }
 
   // Deduct 1 coin (admins are exempt)

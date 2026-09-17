@@ -3,10 +3,71 @@ import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 import PowerCourseProgress from '../models/PowerCourseProgress.js';
 
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const startOfDay = (value) => {
-  const date = value ? new Date(value) : new Date();
-  date.setHours(0, 0, 0, 0);
-  return date;
+  const shifted = new Date(new Date(value || Date.now()).getTime() + IST_OFFSET_MS);
+  return new Date(Date.UTC(
+    shifted.getUTCFullYear(),
+    shifted.getUTCMonth(),
+    shifted.getUTCDate()
+  ) - IST_OFFSET_MS);
+};
+
+const dayDiff = (from, to) => Math.floor((startOfDay(to) - startOfDay(from)) / DAY_MS);
+
+const isSameDay = (left, right) => startOfDay(left).getTime() === startOfDay(right).getTime();
+
+const makeFallbackDay = (dayNumber) => ({
+  dayNumber,
+  title: `Day ${dayNumber} Target`,
+  description: '',
+  topicsCovered: [],
+  durationText: '60 min',
+});
+
+const resolveTodayPowerTarget = (course, enrollment, today) => {
+  const configuredPlan = (course.dailyPlan || [])
+    .filter((day) => day?.dayNumber)
+    .sort((a, b) => a.dayNumber - b.dayNumber);
+  const duration = Math.max(1, Number(course.powerCourseDuration || configuredPlan.length || 1));
+  const datedPlan = configuredPlan.filter((day) => day.unlockDate);
+
+  if (datedPlan.length > 0) {
+    const todayConfig = datedPlan.find((day) => isSameDay(day.unlockDate, today));
+    if (!todayConfig) return null;
+
+    return {
+      configuredPlan,
+      cycleLength: duration,
+      cycleDayNumber: todayConfig.dayNumber,
+      cycleNumber: 1,
+      dayConfig: todayConfig,
+    };
+  }
+
+  const sequenceStart = startOfDay(course.startDate || enrollment.createdAt);
+  const sequenceEnd = course.endDate
+    ? startOfDay(course.endDate)
+    : new Date(sequenceStart.getTime() + ((duration - 1) * DAY_MS));
+
+  if (today < sequenceStart || today > sequenceEnd) return null;
+
+  const elapsedDays = dayDiff(sequenceStart, today);
+  if (elapsedDays < 0 || elapsedDays >= duration) return null;
+
+  const cycleDayNumber = elapsedDays + 1;
+  const dayConfig = configuredPlan.find((day) => day.dayNumber === cycleDayNumber)
+    || makeFallbackDay(cycleDayNumber);
+
+  return {
+    configuredPlan,
+    cycleLength: duration,
+    cycleDayNumber,
+    cycleNumber: 1,
+    dayConfig,
+  };
 };
 
 const getRequiredTasks = (dayConfig = {}) => {
@@ -29,7 +90,8 @@ const getTaskSummary = (dayConfig = {}, completedTasks = []) => ([
   .filter((task) => task.enabled)
   .map((task) => ({ ...task, completed: completedTasks.includes(task.type) }));
 
-// Dashboard-only daily targets. Plans loop forever: day 16 of a 15-day plan becomes day 1 again.
+// Dashboard-only daily targets. Power Batch plans are date/duration bounded;
+// an old Day 1 must not reappear after the configured batch window ends.
 export const getDashboardDailyTargets = asyncHandler(async (req, res) => {
   const today = startOfDay();
   const enrollments = await Enrollment.find({
@@ -52,25 +114,17 @@ export const getDashboardDailyTargets = asyncHandler(async (req, res) => {
 
   const targets = powerEnrollments.map((enrollment) => {
     const course = enrollment.course;
-    const configuredPlan = (course.dailyPlan || [])
-      .filter((day) => day?.dayNumber)
-      .sort((a, b) => a.dayNumber - b.dayNumber);
-    const cycleLength = configuredPlan.length || course.powerCourseDuration || 1;
-    const cycleStart = startOfDay(course.startDate || enrollment.createdAt);
-    const elapsedDays = Math.max(0, Math.floor((today - cycleStart) / (24 * 60 * 60 * 1000)));
-    const cycleDayNumber = (elapsedDays % cycleLength) + 1;
-    const cycleNumber = Math.floor(elapsedDays / cycleLength) + 1;
-    const dayConfig = configuredPlan.find((day) => day.dayNumber === cycleDayNumber) || {
-      dayNumber: cycleDayNumber,
-      title: `Day ${cycleDayNumber} Target`,
-      description: '',
-      topicsCovered: [],
-      durationText: '60 min',
-    };
+    const targetInfo = resolveTodayPowerTarget(course, enrollment, today);
+    if (!targetInfo) return null;
+
+    const {
+      cycleLength,
+      cycleDayNumber,
+      cycleNumber,
+      dayConfig,
+    } = targetInfo;
     const progress = progressMap.get(course._id.toString());
-    const dayProgress = cycleNumber === 1
-      ? (progress?.dayProgress || []).find((day) => day.dayNumber === cycleDayNumber)
-      : null;
+    const dayProgress = (progress?.dayProgress || []).find((day) => day.dayNumber === cycleDayNumber);
     const completedTasks = dayProgress?.tasksCompleted || [];
     const requiredTasks = getRequiredTasks(dayConfig);
     const completedRequiredCount = requiredTasks.filter((task) => completedTasks.includes(task)).length;
@@ -92,7 +146,7 @@ export const getDashboardDailyTargets = asyncHandler(async (req, res) => {
       completedTaskCount: completedRequiredCount,
       isCompleted: requiredTasks.length > 0 && completedRequiredCount === requiredTasks.length,
     };
-  });
+  }).filter(Boolean);
 
   res.json(targets);
 });

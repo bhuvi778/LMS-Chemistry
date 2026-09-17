@@ -51,7 +51,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await api.post('/auth/login', { email, password });
       if (data.requiresVerification) {
-        setPendingVerification({ tempToken: data.tempToken, email: data.email });
+        setPendingVerification({ tempToken: data.tempToken, email: data.email, phone: data.phone });
         return { requiresVerification: true };
       }
       if (data.requires2FA) {
@@ -90,10 +90,10 @@ export const AuthProvider = ({ children }) => {
   /** Cancel OTP step */
   const cancelOtp = () => setPending2FA(null);
 
-  const loginWithGoogle = async (credential, referralCode) => {
+  const loginWithGoogle = async (credential, referralCode, profileDetails = null) => {
     setLoading(true);
     try {
-      const { data } = await api.post('/auth/google', { credential, referralCode });
+      const { data } = await api.post('/auth/google', { credential, referralCode, ...(profileDetails || {}) });
       localStorage.setItem('token', data.token);
       setUser(data);
       return data;
@@ -107,7 +107,7 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data } = await api.post('/auth/register', payload);
       if (data.requiresVerification) {
-        setPendingVerification({ tempToken: data.tempToken, email: data.email });
+        setPendingVerification({ tempToken: data.tempToken, email: data.email, phone: data.phone });
         return { requiresVerification: true };
       }
       localStorage.setItem('token', data.token);
@@ -118,13 +118,13 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const verifyEmail = async (emailCode, whatsappCode) => {
+  const verifyEmail = async (emailCode) => {
     if (!pendingVerification) throw new Error('No pending verification session');
     setLoading(true);
     try {
       const { data } = await api.post(
         '/auth/verify-email',
-        { emailCode, whatsappCode },
+        { emailCode },
         { headers: { Authorization: `Bearer ${pendingVerification.tempToken}` } }
       );
       setPendingVerification(null);

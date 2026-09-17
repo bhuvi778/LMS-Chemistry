@@ -6,6 +6,7 @@ import {
   markAllRead,
   registerFcmToken,
   removeFcmToken,
+  getFcmStatus,
   broadcastNotification,
   getCampaigns,
   resendCampaign,
@@ -23,6 +24,7 @@ router.post('/fcm-token', registerFcmToken);
 router.delete('/fcm-token', removeFcmToken);
 
 // Admin campaign management
+router.get('/fcm-status', adminOnly, getFcmStatus);
 router.post('/send', adminOnly, broadcastNotification);
 router.get('/campaigns', adminOnly, getCampaigns);
 router.post('/campaigns/:id/resend', adminOnly, resendCampaign);

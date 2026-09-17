@@ -39,6 +39,7 @@ import {
   updateGlobalSettings,
   incrementAppDownloads,
   getLoginAnalytics,
+  updateAdminAccount,
 } from '../controllers/admin.controller.js';
 import { getConductedClasses } from '../controllers/recording.controller.js';
 
@@ -57,6 +58,7 @@ router.get('/stats', stats);
 router.get('/stats/detail', statsDetail);
 router.get('/settings', getGlobalSettings);
 router.put('/settings', updateGlobalSettings);
+router.put('/account', updateAdminAccount);
 router.get('/login-analytics', getLoginAnalytics);
 
 // ── Gamification Stats (must be before /:id param routes to avoid conflict) ──

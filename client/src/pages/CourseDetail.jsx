@@ -4,8 +4,9 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
-import SecureYTPlayer from '../components/SecureYTPlayer.jsx';
-import { getRazorpayLogoUrl } from '../utils/razorpay.js';
+import SecureAceVideo from '../components/SecureAceVideo.jsx';
+import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
+import { getCheckoutPricing } from '../utils/pricing.js';
 import {
   Check,
   Clock,
@@ -42,18 +43,6 @@ import {
   Coins
 } from 'lucide-react';
 
-
-// ─── Load Razorpay checkout script ───────────────────────────────────────────
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 function FaqItem({ q, a }) {
   const [open, setOpen] = useState(false);
@@ -100,63 +89,14 @@ const CONTENT_TYPES = [
 
 // ─── Simple video embed (YouTube / Bunny / mp4) ───────────────────────────────
 function VideoEmbed({ url, title }) {
-  const ytMatch = url.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([A-Za-z0-9_-]{11})/
-  );
-  if (ytMatch) {
-    return (
-      <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black select-none">
-        <SecureYTPlayer url={url} title={title} />
-      </div>
-    );
-  }
-  if (url.includes('mediadelivery.net') || url.includes('bunny.net') || url.includes('bunny')) {
-    return (
-      <div className="aspect-video w-full">
-        <iframe
-          className="w-full h-full"
-          src={url}
-          title={title}
-          allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
-          allowFullScreen
-        />
-      </div>
-    );
-  }
-  return (
-    <div className="aspect-video w-full">
-      <video className="w-full h-full" controls src={url}>
-        Your browser does not support video playback.
-      </video>
-    </div>
-  );
+  const { user } = useAuth();
+  return <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-black"><SecureAceVideo url={url} title={title} user={user} /></div>;
 }
 
 // ─── Media popup modal ────────────────────────────────────────────────────────
 function MediaModal({ item, onClose }) {
   const { url, title, mediaType } = item;
   const { user } = useAuth();
-
-  const watermarkText = user 
-    ? `${user.name} | ${user.email} | ${user.phone || ''}` 
-    : 'Guest User | Ace2Examz Preview';
-
-  const renderWatermark = () => (
-    <div className="absolute inset-0 z-20 pointer-events-none select-none flex flex-col justify-around items-center overflow-hidden opacity-[0.12]">
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span className="hidden sm:inline">{watermarkText}</span>
-        <span>{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-    </div>
-  );
 
   // Close on Escape
   useEffect(() => {
@@ -174,39 +114,7 @@ function MediaModal({ item, onClose }) {
 
   let content;
   if (mediaType === 'video') {
-    const ytMatch = url.match(
-      /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([A-Za-z0-9_-]{11})/
-    );
-    if (ytMatch) {
-      content = (
-        <div className="relative aspect-video w-full bg-black select-none">
-          <SecureYTPlayer url={url} title={title} />
-          {renderWatermark()}
-        </div>
-      );
-    } else if (url.includes('mediadelivery.net') || url.includes('bunny.net') || url.includes('bunny')) {
-      content = (
-        <div className="relative aspect-video w-full bg-black select-none">
-          <iframe
-            className="w-full h-full"
-            src={url}
-            title={title}
-            allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture; fullscreen"
-            allowFullScreen
-          />
-          {renderWatermark()}
-        </div>
-      );
-    } else {
-      content = (
-        <div className="relative aspect-video w-full bg-black select-none">
-          <video className="w-full h-full" controls autoPlay src={url}>
-            Your browser does not support video playback.
-          </video>
-          {renderWatermark()}
-        </div>
-      );
-    }
+    content = <div className="relative aspect-video w-full bg-black select-none"><SecureAceVideo url={url} title={title} user={user} /></div>;
   } else {
     // PDF / document
     content = (
@@ -511,12 +419,18 @@ export default function CourseDetail() {
   const [couponBusy, setCouponBusy] = useState(false);
   const [redeemCoins, setRedeemCoins] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState('batch');
+  const [vodBillingCycle, setVodBillingCycle] = useState('monthly');
+  const [vodSubscriptionState, setVodSubscriptionState] = useState(null);
   const planOrder = { batch: 1, pro: 2, infinity: 3 };
   const isSelectedDowngradeOrSame = enrolled && enrollment && planOrder[selectedPlan] <= planOrder[enrollment.planType];
   const isUpgradePurchase = enrolled && enrollment && planOrder[selectedPlan] > planOrder[enrollment.planType];
 
   const getPlanPriceAndMrp = () => {
     if (!course) return { price: 0, mrp: 0 };
+    if (course.isVodCourse) {
+      const price = Number(course.vodSubscription?.[vodBillingCycle]?.price) || Number(course.price) || 0;
+      return { price, mrp: price };
+    }
     let price = 0;
     let mrp = 0;
     if (course.plans && course.plans[selectedPlan] && course.plans[selectedPlan].price > 0) {
@@ -576,6 +490,9 @@ export default function CourseDetail() {
     api.get(`/courses/${id}`).then((r) => {
       const fetched = r.data;
       setCourse(fetched);
+      const firstEnabledPlan = ['batch', 'pro', 'infinity'].find((key) => fetched.plans?.[key]?.enabled !== false);
+      if (fetched.isVodCourse) setSelectedPlan('batch');
+      else if (firstEnabledPlan) setSelectedPlan(firstEnabledPlan);
       const courseId = fetched._id;
       if (fetched.upsell?.enabled) {
         const targetType = fetched.upsell.targetType || 'course';
@@ -593,13 +510,23 @@ export default function CourseDetail() {
         api.get(`/enroll/check/${courseId}`).then((r) => {
           setEnrolled(r.data.enrolled);
           setEnrollment(r.data.enrollment);
-          if (r.data.enrolled && r.data.enrollment) {
+          if (r.data.enrolled && r.data.enrollment && !fetched.isVodCourse) {
             const curPlan = r.data.enrollment.planType || 'batch';
             if (curPlan === 'batch') setSelectedPlan('pro');
             else if (curPlan === 'pro') setSelectedPlan('infinity');
             else setSelectedPlan('infinity');
           }
         }).catch(() => {});
+
+        if (fetched.isVodCourse) {
+          api.get(`/payment/vod-subscription/${courseId}/status`)
+            .then((response) => {
+              const subscription = response.data?.subscription || null;
+              setVodSubscriptionState(subscription);
+              if (subscription?.billingCycle) setVodBillingCycle(subscription.billingCycle);
+            })
+            .catch(() => {});
+        }
 
         api.get('/bank-transfer/me').then((r) => {
           const matching = (r.data || []).find(
@@ -646,7 +573,7 @@ export default function CourseDetail() {
   const submitRating = async () => {
     if (!user) {
       toast('Please login to submit a review', { icon: '🔒' });
-      nav('/login', { state: { from: `/courses/${id}` } });
+      nav('/login', { state: { from: course?.isVodCourse ? `/vod-batch/${id}` : `/courses/${id}` } });
       return;
     }
     if (!ratingVal) { toast.error('Please select a star rating'); return; }
@@ -673,7 +600,7 @@ export default function CourseDetail() {
   const enroll = useCallback(async () => {
     if (!user) {
       toast('Please login to enroll', { icon: '🔒' });
-      nav('/login', { state: { from: `/courses/${id}` } });
+      nav('/login', { state: { from: course?.isVodCourse ? `/vod-batch/${id}` : `/courses/${id}` } });
       return;
     }
 
@@ -684,7 +611,7 @@ export default function CourseDetail() {
         await api.post(`/enroll/${course._id}`);
         toast.success('Enrolled successfully!');
         setEnrolled(true);
-        nav('/dashboard');
+        nav(course.isVodCourse ? '/student/vod-batch' : '/dashboard');
       } catch (e) {
         toast.error(e.message);
       } finally {
@@ -697,10 +624,58 @@ export default function CourseDetail() {
     setBusy(true);
     try {
       // Step 1: Load Razorpay checkout script
-      const scriptLoaded = await loadRazorpayScript();
+      const scriptLoaded = await loadRazorpayCheckout();
       if (!scriptLoaded) {
         toast.error('Failed to load payment gateway. Please check your internet connection.');
         setBusy(false);
+        return;
+      }
+
+      if (course.isVodCourse && !course.isFree) {
+        const { data: subscriptionData } = await api.post('/payment/vod-subscription/create', {
+          courseId: course._id,
+          billingCycle: vodBillingCycle,
+          couponCode: couponApplied?.couponCode || '',
+        });
+        const options = {
+          key: subscriptionData.keyId,
+          subscription_id: subscriptionData.subscriptionId,
+          name: 'Ace2Examz',
+          description: `${subscriptionData.trialDays}-day trial, then ₹${subscriptionData.recurringAmount}/${vodBillingCycle === 'quarterly' ? 'quarter' : 'month'}`,
+          image: getRazorpayLogoUrl(),
+          prefill: subscriptionData.prefill,
+          theme: { color: '#4f46e5' },
+          modal: {
+            ondismiss: () => {
+              toast('Subscription setup cancelled', { icon: '⚠️' });
+              setBusy(false);
+            },
+          },
+          handler: async (response) => {
+            try {
+              const { data: verified } = await api.post('/payment/vod-subscription/verify', {
+                courseId: course._id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              });
+              setVodSubscriptionState(verified.subscription);
+              setEnrollment(verified.enrollment);
+              setEnrolled(true);
+              toast.success('Auto-debit mandate active. Your VOD trial has started!');
+              nav('/student/vod-batch');
+            } catch (error) {
+              toast.error(error.response?.data?.message || error.message || 'Subscription verification failed');
+            } finally {
+              setBusy(false);
+            }
+          },
+        };
+        const checkout = new window.Razorpay(options);
+        checkout.on('payment.failed', (response) => {
+          toast.error(`Mandate setup failed: ${response.error?.description || 'Unknown error'}`);
+          setBusy(false);
+        });
+        checkout.open();
         return;
       }
 
@@ -716,7 +691,7 @@ export default function CourseDetail() {
       if (orderData.free) {
         toast.success('Enrolled successfully! 🎉');
         setEnrolled(true);
-        nav('/dashboard');
+        nav(course.isVodCourse ? '/student/vod-batch' : '/dashboard');
         setBusy(false);
         return;
       }
@@ -749,7 +724,7 @@ export default function CourseDetail() {
             });
             toast.success('Payment successful! Welcome to the course 🎉');
             setEnrolled(true);
-            nav('/dashboard');
+            nav(course.isVodCourse ? '/student/vod-batch' : '/dashboard');
           } catch (e) {
             toast.error(e.message || 'Payment verification failed. Please contact support.');
           } finally {
@@ -766,10 +741,25 @@ export default function CourseDetail() {
       rzp.open();
 
     } catch (e) {
-      toast.error(e.message || 'Could not initiate payment. Please try again.');
+      toast.error(e.response?.data?.message || e.message || 'Could not initiate payment. Please try again.');
       setBusy(false);
     }
-  }, [user, course, couponApplied, id, nav, redeemCoins, selectedPlan]);
+  }, [user, course, couponApplied, id, nav, redeemCoins, selectedPlan, vodBillingCycle]);
+
+  const cancelVodAutoDebit = async () => {
+    if (!course?._id) return;
+    if (!window.confirm('Stop auto-debit after the current billing period? Your paid access will remain until that period ends.')) return;
+    setBusy(true);
+    try {
+      const { data } = await api.post(`/payment/vod-subscription/${course._id}/cancel`);
+      setVodSubscriptionState(data.subscription);
+      toast.success(data.message || 'Auto-debit cancellation scheduled');
+    } catch (error) {
+      toast.error(error.response?.data?.message || error.message || 'Could not cancel auto-debit');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   if (!course) {
     return (
@@ -790,7 +780,14 @@ export default function CourseDetail() {
       ? Math.round(((course.mrp - course.price) / course.mrp) * 100)
       : 0;
 
-  const tabs = [
+  const tabs = course.isVodCourse ? [
+    { k: 'overview', l: 'Overview', icon: BookOpen },
+    { k: 'subjects', l: 'VOD Modules', icon: Layers },
+    { k: 'highlights', l: 'Highlights', icon: Award },
+    { k: 'instructor', l: 'Instructor', icon: GraduationCap },
+    ...(course.faqs?.length ? [{ k: 'faqs', l: 'FAQs', icon: ChevronDown }] : []),
+    { k: 'reviews', l: 'Reviews & Ratings', icon: Star },
+  ] : [
     { k: 'overview',   l: 'Overview',     icon: BookOpen      },
     { k: 'subjects',   l: 'All Classes',  icon: Layers        },
     ...(course.demoVideoUrl || course.orientationVideoUrl ? [{ k: 'demo', l: 'Demo', icon: PlayCircle }] : []),
@@ -808,8 +805,8 @@ export default function CourseDetail() {
       <section className="bg-gradient-soft py-14">
         <div className="container-x grid lg:grid-cols-3 gap-10">
           <div className="lg:col-span-2">
-            <Link to="/courses" className="text-sm text-brand-700 font-semibold">
-              ← All Courses
+            <Link to={course.isVodCourse ? '/vod-batch' : '/courses'} className="text-sm text-brand-700 font-semibold">
+              ← {course.isVodCourse ? 'All VOD Batch' : 'All Courses'}
             </Link>
             <div className="flex flex-wrap gap-1 mt-4 mb-3">
               {displayCategories.map((cat) => (
@@ -822,7 +819,9 @@ export default function CourseDetail() {
                   {sub}
                 </span>
               ))}
-              {course.courseType === 'live' ? (
+              {course.isVodCourse ? (
+                <span className="chip bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1"><PlayCircle size={12} /> Guided VOD Batch</span>
+              ) : course.courseType === 'live' ? (
                 <span className="chip bg-red-100 text-red-700 border border-red-200 flex items-center gap-1">
                   <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" /> Live Batch
                 </span>
@@ -851,7 +850,7 @@ export default function CourseDetail() {
 
             <div className="flex flex-wrap gap-5 mt-5 text-sm text-slate-700">
               <span className="flex items-center gap-1.5">
-                <Clock size={16} /> {validityLabel(course.validity, course.durationMonths)}
+                <Clock size={16} /> {course.isVodCourse && !course.isFree ? 'Monthly or quarterly subscription access' : validityLabel(course.validity, course.durationMonths)}
               </span>
               <span className="flex items-center gap-1.5">
                 <BookOpen size={16} /> {course.totalLessons || 0} lessons
@@ -895,12 +894,16 @@ export default function CourseDetail() {
               </div>
             </div>
             <div className="flex flex-wrap gap-2 mt-5">
-              {[
+              {(course.isVodCourse ? [
+                { icon: Video, label: 'Recorded Videos' },
+                { icon: FileText, label: 'Class Notes' },
+                { icon: ClipboardList, label: 'Tests' },
+              ] : [
                 { icon: Video,        label: 'Video Classes'  },
                 { icon: FileText,     label: 'Class Notes'    },
                 { icon: ClipboardList,label: 'Tests & DPPs'   },
                 { icon: BookMarked,   label: 'Study Material' },
-              ].map(({ icon: Icon, label }) => (
+              ]).map(({ icon: Icon, label }) => (
                 <span key={label} className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-semibold text-slate-700 shadow-sm">
                   <Icon size={13} className="text-brand-600" /> {label}
                 </span>
@@ -908,7 +911,7 @@ export default function CourseDetail() {
             </div>
 
             {/* Choose Prep Plan Selector (Moved to Left Column) */}
-            <div className="mt-8 bg-white border border-slate-250 rounded-3xl p-6 shadow-sm max-w-xl">
+            <div className={`mt-8 bg-white border border-slate-250 rounded-3xl p-6 shadow-sm max-w-xl ${course.isVodCourse ? 'hidden' : ''}`}>
               <label className="text-sm font-black uppercase tracking-wider text-slate-700 block mb-3">
                 {enrolled ? 'Upgrade Prep Plan' : 'Choose Your Prep Plan'}
               </label>
@@ -990,7 +993,17 @@ export default function CourseDetail() {
 
               {/* Features list for the selected plan */}
               {(() => {
-                const PLAN_FEATURES = {
+                const VOD_PLAN_FEATURES = [
+                  { text: '🎬 Guided Recorded Videos', included: true },
+                  { text: '📝 Class Notes', included: true },
+                  { text: '🧪 Chapter Tests', included: true },
+                  { text: '▶️ Secure recorded-video playback', included: true },
+                ];
+                const PLAN_FEATURES = course.isVodCourse ? {
+                  batch: VOD_PLAN_FEATURES,
+                  pro: VOD_PLAN_FEATURES,
+                  infinity: VOD_PLAN_FEATURES,
+                } : {
                   batch: [
                     { text: '📚 Complete Chemistry Syllabus', included: true },
                     { text: '📝 Digital Notes & PYQs', included: true },
@@ -1067,19 +1080,38 @@ export default function CourseDetail() {
                 )}
               </div>
               <div className="p-5">
+                {course.isVodCourse && !course.isFree && !enrolled && (
+                  <div className="mb-4">
+                    <p className="mb-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-500">Choose billing cycle</p>
+                    <div className="grid grid-cols-2 gap-2 rounded-2xl bg-slate-100 p-1.5">
+                      {[
+                        { key: 'monthly', label: 'Monthly', suffix: '/month' },
+                        { key: 'quarterly', label: 'Quarterly', suffix: '/3 months' },
+                      ].map((option) => {
+                        const amount = Number(course.vodSubscription?.[option.key]?.price) || 0;
+                        return <button key={option.key} type="button" onClick={() => setVodBillingCycle(option.key)} className={`rounded-xl px-2 py-3 text-center transition ${vodBillingCycle === option.key ? 'bg-white text-indigo-700 shadow-sm ring-2 ring-indigo-500' : 'text-slate-500 hover:bg-white/70'}`}><strong className="block text-sm">{option.label}</strong><span className="mt-0.5 block text-[10px] font-bold">₹{amount.toLocaleString()} {option.suffix}</span></button>;
+                      })}
+                    </div>
+                    {course.vodSubscription?.trial?.enabled !== false && <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-center"><strong className="text-sm text-emerald-800">₹{Number(course.vodSubscription?.trial?.price) || 1} for {Number(course.vodSubscription?.trial?.days) || 3} days</strong><p className="mt-0.5 text-[10px] font-semibold text-emerald-700">Then recurring auto-debit. Cancel before renewal anytime.</p></div>}
+                  </div>
+                )}
                 {enrolled && enrollment && (
                   <div className="mb-4 p-3 bg-brand-50 border border-brand-100 rounded-2xl flex items-center justify-between">
                     <div>
-                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Active Plan</span>
+                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">{course.isVodCourse ? 'Subscription' : 'Active Plan'}</span>
                       <div className="text-xs font-extrabold text-brand-800">
-                        {enrollment.planType === 'batch' ? (course.plans?.batch?.name || 'Starter Plan') : enrollment.planType === 'pro' ? (course.plans?.pro?.name || 'Pro Plan') : (course.plans?.infinity?.name || 'Infinity Plan')}
+                        {course.isVodCourse ? `${(vodSubscriptionState?.billingCycle || enrollment.subscriptionBillingCycle || 'monthly').replace(/^./, (letter) => letter.toUpperCase())} VOD · ${vodSubscriptionState?.status || (enrollment.subscriptionStatus === 'admin_allotted' ? 'Admin allotted' : enrollment.subscriptionStatus) || 'active'}` : enrollment.planType === 'batch' ? (course.plans?.batch?.name || 'Starter Plan') : enrollment.planType === 'pro' ? (course.plans?.pro?.name || 'Pro Plan') : (course.plans?.infinity?.name || 'Infinity Plan')}
                       </div>
                     </div>
-                    {enrollment.planType !== 'infinity' && (
+                    {!course.isVodCourse && enrollment.planType !== 'infinity' && (
                       <span className="chip bg-brand-600 text-white font-bold text-[9px] py-0.5 px-1.5 rounded-full">Upgrade Available</span>
                     )}
                   </div>
                 )}
+                {course.isVodCourse && enrolled && vodSubscriptionState && ['authenticated', 'active', 'pending', 'halted'].includes(vodSubscriptionState.status) && !vodSubscriptionState.cancelAtCycleEnd && (
+                  <button type="button" onClick={cancelVodAutoDebit} disabled={busy} className="mb-4 w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-black text-rose-700 transition hover:bg-rose-100 disabled:opacity-50">Stop auto-debit at billing-period end</button>
+                )}
+                {course.isVodCourse && vodSubscriptionState?.cancelAtCycleEnd && <p className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs font-bold text-amber-700">Auto-debit cancellation scheduled. Access remains until the paid period ends.</p>}
 
                 {!isSelectedDowngradeOrSame && (() => {
                   const planInfo = getPlanPriceAndMrp();
@@ -1150,7 +1182,7 @@ export default function CourseDetail() {
                         } else {
                           return (
                             <div className="mt-3 text-xs font-semibold text-brand-700 bg-brand-50 border border-brand-100 p-2.5 rounded-xl text-center flex items-center justify-center gap-1.5">
-                              🎓 Hurry: Only {remainingSeats} seats left for 1:1 session support!
+                              🎓 Hurry: Only {remainingSeats} seats left for 1:1 Mentorship support!
                             </div>
                           );
                         }
@@ -1175,7 +1207,7 @@ export default function CourseDetail() {
                       </button>
                     )}
                     {/* Coupon code input — only for students */}
-                    {user && user.role !== 'admin' && (
+                    {user && user.role !== 'admin' && !course.isVodCourse && (
                       <div className="mt-4">
                         {couponApplied ? (
                           <div className="flex items-center gap-2 px-3 py-2 rounded-xl border border-emerald-300 bg-emerald-50 text-emerald-700 text-sm font-semibold">
@@ -1230,14 +1262,14 @@ export default function CourseDetail() {
                         )}
                       </div>
                     )}
-                    {user && user.role !== 'admin' && isUpgradePurchase && !couponApplied && (
+                    {user && user.role !== 'admin' && !course.isVodCourse && isUpgradePurchase && !couponApplied && (
                       <div className="mt-2 px-3 py-2 rounded-xl border border-amber-200 bg-amber-50 text-xs font-semibold text-amber-700">
                         Coupon can be used on this upgrade only if you have not used any coupon for this course before.
                       </div>
                     )}
 
                     {/* Coin Redemption checkbox */}
-                    {user && user.role !== 'admin' && user.coins >= 250 && (
+                    {user && user.role !== 'admin' && !course.isVodCourse && user.coins >= 250 && (
                       <div className="mt-4 p-3 bg-amber-50/50 border border-amber-200 rounded-xl flex items-center justify-between">
                         <div className="flex items-center gap-2">
                           <Coins className="text-amber-500 animate-pulse" size={16} />
@@ -1256,7 +1288,7 @@ export default function CourseDetail() {
                     )}
 
                     {/* Payment Mode Selector — only for paid courses + students */}
-                    {user && user.role !== 'admin' && course.price > 0 && (() => {
+                    {user && user.role !== 'admin' && !course.isFree && (course.isVodCourse || course.price > 0) && (() => {
                       if (course.isAdmissionClosed) {
                         return (
                           <div className="mt-4">
@@ -1267,6 +1299,30 @@ export default function CourseDetail() {
                               🔒 Admission Closed
                             </button>
                             <p className="text-center text-[11px] text-red-500 font-semibold mt-1.5">This batch admission has been closed by admin.</p>
+                          </div>
+                        );
+                      }
+                      if (course.isVodCourse) {
+                        const recurringAmount = Number(couponApplied?.finalAmount ?? course.vodSubscription?.[vodBillingCycle]?.price) || 0;
+                        const recurringPricing = getCheckoutPricing(recurringAmount);
+                        const trialEnabled = course.vodSubscription?.trial?.enabled !== false;
+                        const trialDays = Number(course.vodSubscription?.trial?.days) || 3;
+                        const trialPrice = Number(course.vodSubscription?.trial?.price) || 1;
+                        const trialPricing = getCheckoutPricing(trialPrice);
+                        return (
+                          <div className="mt-4 space-y-3">
+                            <div className="rounded-xl border border-indigo-100 bg-indigo-50/70 px-3 py-3 text-xs">
+                              <div className="flex justify-between text-slate-600"><span>Payment mode</span><strong className="text-indigo-700">Subscription · Auto-debit</strong></div>
+                              {trialEnabled && <div className="mt-1.5 flex justify-between text-emerald-700"><span>Trial + 3% handling</span><strong>₹{trialPricing.totalAmount.toFixed(2)} for {trialDays} days</strong></div>}
+                              <div className="mt-1.5 flex justify-between text-slate-600"><span>Recurring fee</span><strong>₹{recurringPricing.baseAmount.toFixed(2)}</strong></div>
+                              <div className="mt-1 flex justify-between text-slate-600"><span>Internet Handling Charges (3%)</span><strong>+ ₹{recurringPricing.handlingFee.toFixed(2)}</strong></div>
+                              <div className="mt-1.5 flex justify-between border-t border-indigo-200 pt-1.5 text-slate-700"><span>After trial</span><strong>₹{recurringPricing.totalAmount.toFixed(2)} / {vodBillingCycle === 'quarterly' ? '3 months' : 'month'}</strong></div>
+                            </div>
+                            <button onClick={enroll} disabled={busy || recurringAmount <= 0} className="btn-primary w-full justify-center gap-2 py-3 text-base disabled:opacity-60">
+                              {busy ? <Loader2 className="animate-spin" size={16} /> : <CreditCard size={16} />}
+                              {busy ? 'Setting up mandate…' : recurringAmount <= 0 ? 'Subscription pricing unavailable' : trialEnabled ? `Start ${trialDays}-day trial for ₹${trialPricing.totalAmount.toFixed(2)}` : `Subscribe for ₹${recurringPricing.totalAmount.toFixed(2)}`}
+                            </button>
+                            <p className="text-center text-[10px] font-semibold leading-4 text-slate-400">By continuing, you authorize recurring debits for the selected cycle. You can stop future auto-debits from this page.</p>
                           </div>
                         );
                       }
@@ -1281,7 +1337,8 @@ export default function CourseDetail() {
                         coinDiscount = coinsToRedeem;
                         baseAmt = Math.max(0, initialAmt - coinDiscount);
                       }
-                      const rzpTotal = baseAmt;
+                      const checkoutPricing = getCheckoutPricing(baseAmt);
+                      const rzpTotal = checkoutPricing.totalAmount;
 
                       const seatsLimit = course.plans?.infinity?.seatsLimit || 15;
                       const seatsReserved = course.plans?.infinity?.seatsReserved || 0;
@@ -1302,7 +1359,7 @@ export default function CourseDetail() {
                                 </div>
                               )}
                               {coinDiscount > 0 && <div className="flex justify-between text-emerald-600 font-bold"><span>Coin discount</span><span>- ₹{coinDiscount.toFixed(2)}</span></div>}
-
+                              {checkoutPricing.handlingFee > 0 && <div className="flex justify-between text-slate-600"><span>Internet Handling Charges (3%)</span><span>+ ₹{checkoutPricing.handlingFee.toFixed(2)}</span></div>}
                               <div className="flex justify-between font-bold text-indigo-700 border-t border-indigo-200 pt-1"><span>Total</span><span>₹{rzpTotal.toFixed(2)}</span></div>
                             </div>
                           )}
@@ -1330,19 +1387,19 @@ export default function CourseDetail() {
                     })()}
 
                     {/* Admin or free enroll button */}
-                    {(user?.role === 'admin' || course.price === 0) && (
+                    {(user?.role === 'admin' || course.isFree) && (
                       <button
                         onClick={enroll}
-                        disabled={busy || (course.price === 0 && course.isAdmissionClosed && user?.role !== 'admin')}
+                        disabled={busy || (course.isFree && course.isAdmissionClosed && user?.role !== 'admin')}
                         className="btn-primary w-full mt-3 justify-center disabled:opacity-60 text-base py-3 gap-2"
                       >
                         {busy ? <Loader2 className="animate-spin" size={16} /> : <Zap size={16} />}
-                        {busy ? 'Processing…' : course.price === 0 ? (course.isAdmissionClosed && user?.role !== 'admin' ? 'Admission Closed' : 'Enroll Free') : 'Enroll (Admin)'}
+                        {busy ? 'Processing…' : course.isFree ? (course.isAdmissionClosed && user?.role !== 'admin' ? 'Admission Closed' : 'Enroll Free') : 'Enroll (Admin)'}
                       </button>
                     )}
 
                     {/* Login prompt for unauthenticated */}
-                    {!user && course.price > 0 && (() => {
+                    {!user && !course.isFree && (course.isVodCourse || course.price > 0) && (() => {
                       if (course.isAdmissionClosed) {
                         return (
                           <button
@@ -1360,7 +1417,9 @@ export default function CourseDetail() {
                           className="btn-primary w-full mt-3 justify-center text-base py-3 gap-2"
                         >
                           <Zap size={16} />
-                          Pay ₹ {planInfo.price?.toLocaleString()}
+                          {course.isVodCourse && course.vodSubscription?.trial?.enabled !== false
+                            ? `Start ${Number(course.vodSubscription?.trial?.days) || 3}-day trial for ₹${Number(course.vodSubscription?.trial?.price) || 1}`
+                            : `Pay ₹ ${planInfo.price?.toLocaleString()}`}
                         </button>
                       );
                     })()}
@@ -1386,7 +1445,7 @@ export default function CourseDetail() {
 
                 <div className="mt-4 space-y-2 text-sm text-slate-600">
                   <div className="flex items-center gap-2">
-                    <ShieldCheck size={16} className="text-brand-600" /> {validityLabel(course.validity, course.durationMonths)}
+                    <ShieldCheck size={16} className="text-brand-600" /> {course.isVodCourse && !course.isFree ? 'Recurring monthly/quarterly access' : validityLabel(course.validity, course.durationMonths)}
                   </div>
                   <div className="flex items-center gap-2">
                     <Video size={16} className="text-brand-600" /> Video classes
@@ -1437,7 +1496,7 @@ export default function CourseDetail() {
                 )}
               </div>
 
-              {course.isCombo && ((course.comboCourses && course.comboCourses.length > 0) || (course.comboTestSeries && course.comboTestSeries.length > 0)) && (
+              {course.isCombo && ((course.comboCourses && course.comboCourses.length > 0) || (course.comboVodCourses && course.comboVodCourses.length > 0) || (course.comboTestSeries && course.comboTestSeries.length > 0)) && (
                 <div className="mb-10 bg-slate-50 border border-slate-200 rounded-2xl p-6 sm:p-8">
                   <h3 className="font-display text-lg font-extrabold text-slate-800 flex items-center gap-2 mb-2">
                     <span>🎁</span> Included Batches, Courses & Test Series
@@ -1480,6 +1539,28 @@ export default function CourseDetail() {
                     </div>
                   )}
 
+                  {course.comboVodCourses && course.comboVodCourses.length > 0 && (
+                    <div className="mb-6">
+                      <h4 className="font-bold text-slate-700 text-sm mb-3">🎬 Included VOD Batch ({course.comboVodCourses.length})</h4>
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        {course.comboVodCourses.map((vodCourse) => (
+                          <Link
+                            key={vodCourse._id}
+                            to={`/vod-batch/${vodCourse.slug || vodCourse._id}`}
+                            className="bg-white rounded-2xl border border-indigo-100 p-4 flex gap-4 hover:shadow-md transition-all group"
+                          >
+                            {vodCourse.thumbnail ? <img src={vodCourse.thumbnail} alt={vodCourse.title} className="w-16 h-16 rounded-xl object-cover shrink-0 border border-slate-100" /> : <div className="w-16 h-16 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0"><Video size={22} /></div>}
+                            <div className="flex-1 min-w-0 flex flex-col justify-between">
+                              <h4 className="font-bold text-slate-800 text-sm leading-snug group-hover:text-indigo-600 transition-colors line-clamp-2">{vodCourse.title}</h4>
+                              <span className="mt-2 inline-flex w-fit rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-black text-indigo-700">Guided VOD</span>
+                              <span className="text-[10px] font-bold text-indigo-600 hover:underline inline-flex items-center gap-0.5 mt-2">View VOD Batch →</span>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {course.comboTestSeries && course.comboTestSeries.length > 0 && (
                     <div>
                       <h4 className="font-bold text-slate-700 text-sm mb-3">📝 Included Test Series ({course.comboTestSeries.length})</h4>
@@ -1512,7 +1593,7 @@ export default function CourseDetail() {
               )}
 
               {/* Infinity Plan Bundled Content */}
-              {selectedPlan === 'infinity' && course.plans?.infinity && ((course.plans.infinity.courses && course.plans.infinity.courses.length > 0) || (course.plans.infinity.powerCourses && course.plans.infinity.powerCourses.length > 0) || (course.plans.infinity.testSeries && course.plans.infinity.testSeries.length > 0)) && (
+              {selectedPlan === 'infinity' && course.plans?.infinity && ((course.plans.infinity.courses && course.plans.infinity.courses.length > 0) || (course.plans.infinity.powerCourses && course.plans.infinity.powerCourses.length > 0) || (course.plans.infinity.vodCourses && course.plans.infinity.vodCourses.length > 0) || (course.plans.infinity.testSeries && course.plans.infinity.testSeries.length > 0)) && (
                 <div className="mb-10 bg-amber-50/50 border border-amber-200 rounded-2xl p-6 sm:p-8 shadow-sm animate-fade-in">
                   <h3 className="font-display text-lg font-extrabold text-amber-950 flex items-center gap-2 mb-2">
                     <span>🎁</span> Included with Ace Infinity Plan
@@ -1589,6 +1670,23 @@ export default function CourseDetail() {
                               <span className="text-[10px] font-bold text-brand-650 hover:underline inline-flex items-center gap-0.5 mt-2">
                                 View Power Batch →
                               </span>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {course.plans.infinity.vodCourses && course.plans.infinity.vodCourses.length > 0 && (
+                    <div className="mb-6">
+                      <h4 className="font-bold text-amber-900 text-sm mb-3">🎬 Included VOD Batch ({course.plans.infinity.vodCourses.length})</h4>
+                      <div className="grid sm:grid-cols-2 gap-4">
+                        {course.plans.infinity.vodCourses.map((vodCourse) => (
+                          <Link key={vodCourse._id} to={`/vod-batch/${vodCourse.slug || vodCourse._id}`} className="bg-white rounded-2xl border border-amber-200/60 p-4 flex gap-4 hover:shadow-md transition-all group">
+                            {vodCourse.thumbnail ? <img src={vodCourse.thumbnail} alt={vodCourse.title} className="w-16 h-16 rounded-xl object-cover shrink-0 border border-slate-100" /> : <div className="w-16 h-16 rounded-xl bg-amber-100 text-amber-800 flex items-center justify-center shrink-0"><Video size={22} /></div>}
+                            <div className="flex-1 min-w-0 flex flex-col justify-between">
+                              <h4 className="font-bold text-slate-850 text-sm leading-snug group-hover:text-brand-650 transition-colors line-clamp-2">{vodCourse.title}</h4>
+                              <span className="text-[10px] font-bold text-brand-650 hover:underline inline-flex items-center gap-0.5 mt-2">View VOD Batch →</span>
                             </div>
                           </Link>
                         ))}
@@ -1675,7 +1773,7 @@ export default function CourseDetail() {
               )}
 
               {/* Plans Comparison Table */}
-              <div className="mt-10 border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm">
+              <div className={`mt-10 border border-slate-200 rounded-2xl overflow-hidden bg-white shadow-sm ${course.isVodCourse ? 'hidden' : ''}`}>
                 <div className="p-5 border-b border-slate-100 bg-slate-50/50">
                   <h3 className="font-bold text-slate-800 text-base">Plan Comparison & Features Matrix</h3>
                   <p className="text-xs text-slate-500 mt-0.5">Explore features and find the best plan for you.</p>

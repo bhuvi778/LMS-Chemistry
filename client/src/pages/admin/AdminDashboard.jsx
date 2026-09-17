@@ -20,6 +20,7 @@ import {
   Zap,
   Target,
   CheckCircle2,
+  BadgeCheck,
   PieChart,
 } from 'lucide-react';
 
@@ -76,16 +77,17 @@ function HorizontalBars({ items = [], maxValue = 1, labelKey = 'label', valueKey
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
-    students: 0, courses: 0, powerBatches: 0, allCourses: 0, enrollments: 0,
-    courseEnrollments: 0, powerBatchEnrollments: 0, revenue: 0,
-    courseRevenue: 0, powerBatchRevenue: 0, testSeries: 0, tests: 0,
-    testSeriesEnrollments: 0, testSeriesRevenue: 0, appDownloads: 0,
+    students: 0, courses: 0, powerBatches: 0, vodBatches: 0, allCourses: 0, enrollments: 0,
+    courseEnrollments: 0, powerBatchEnrollments: 0, vodBatchEnrollments: 0, revenue: 0,
+    courseRevenue: 0, powerBatchRevenue: 0, vodBatchRevenue: 0, testSeries: 0, tests: 0,
+    testSeriesEnrollments: 0, testSeriesRevenue: 0, appDownloads: 0, verifiedStudents: 0,
   });
   const [detail, setDetail] = useState({
     enrollmentsByCat: [], recentDays: [], topCourses: [], publishedCourses: 0,
     monthlyRevenue: [], studentGrowth: [], doubtStats: { open: 0, answered: 0 },
     courseAnalytics: { planSplit: [], categorySplit: [], topItems: [] },
     powerBatchAnalytics: { planSplit: [], categorySplit: [], typeSplit: [], topItems: [], progress: {} },
+    vodAnalytics: { catalog: {}, access: {}, subscriptions: {}, revenue: {}, statusSplit: [], cycleSplit: [], monthlyRevenue: [], topBatches: [] },
     testSeriesAnalytics: { categorySplit: [], typeSplit: [], topItems: [] },
     monthlyProductRevenue: [],
   });
@@ -95,8 +97,15 @@ export default function AdminDashboard() {
   const [mentorshipRequests, setMentorshipRequests] = useState([]);
 
   useEffect(() => {
-    api.get('/admin/stats').then((r) => setStats(r.data)).catch(() => {});
-    api.get('/admin/stats/detail').then((r) => setDetail(r.data)).catch(() => {});
+    api.get('/admin/stats').then((r) => setStats((current) => ({ ...current, ...(r.data || {}) }))).catch(() => {});
+    api.get('/admin/stats/detail').then((r) => setDetail((current) => ({
+      ...current,
+      ...(r.data || {}),
+      courseAnalytics: { ...current.courseAnalytics, ...(r.data?.courseAnalytics || {}) },
+      powerBatchAnalytics: { ...current.powerBatchAnalytics, ...(r.data?.powerBatchAnalytics || {}) },
+      vodAnalytics: { ...current.vodAnalytics, ...(r.data?.vodAnalytics || {}) },
+      testSeriesAnalytics: { ...current.testSeriesAnalytics, ...(r.data?.testSeriesAnalytics || {}) },
+    }))).catch(() => {});
     api.get('/admin/enrollments').then((r) => setRecent(r.data.slice(0, 6))).catch(() => {});
     api.get('/admin/live-classes').then((r) => setLiveClasses(r.data)).catch(() => {});
     api.get('/admin/login-analytics').then((r) => setLoginLogs(r.data.loginLogs || [])).catch(() => {});
@@ -104,13 +113,15 @@ export default function AdminDashboard() {
   }, []);
 
   const kpis = [
-    { label: 'Total Students', value: stats.students.toLocaleString(), icon: Users, color: 'from-blue-500 to-indigo-500', sub: 'Registered learners', link: '/admin/students' },
+    { label: 'Total Students', value: (stats.students || 0).toLocaleString(), icon: Users, color: 'from-blue-500 to-indigo-500', sub: 'Registered learners', link: '/admin/students' },
     { label: 'Courses', value: (stats.courses || 0).toLocaleString(), icon: BookOpen, color: 'from-violet-500 to-fuchsia-500', sub: `${detail.publishedCourses || 0} live courses`, link: '/admin/courses' },
     { label: 'Power Batch', value: (stats.powerBatches || 0).toLocaleString(), icon: Flame, color: 'from-rose-500 to-orange-500', sub: `${detail.publishedPowerBatches || 0} live batches`, link: '/admin/power-batch' },
+    { label: 'VOD Batch', value: (stats.vodBatches || 0).toLocaleString(), icon: Video, color: 'from-indigo-500 to-violet-600', sub: `${stats.vodBatchEnrollments || 0} enrollments`, link: '/admin/vod-batch' },
     { label: 'Test Series', value: (stats.testSeries || 0).toLocaleString(), icon: FileText, color: 'from-sky-500 to-cyan-500', sub: `${detail.testSeriesAnalytics?.published || 0} live series`, link: '/admin/test-series' },
-    { label: 'Enrollments', value: stats.enrollments.toLocaleString(), icon: FileText, color: 'from-emerald-500 to-teal-500', sub: `${stats.courseEnrollments || 0} course · ${stats.powerBatchEnrollments || 0} batch`, link: '/admin/enrollments' },
+    { label: 'Enrollments', value: (stats.enrollments || 0).toLocaleString(), icon: FileText, color: 'from-emerald-500 to-teal-500', sub: `${stats.courseEnrollments || 0} course · ${stats.powerBatchEnrollments || 0} power · ${stats.vodBatchEnrollments || 0} VOD`, link: '/admin/enrollments' },
     { label: 'Total Revenue', value: formatCurrency(stats.revenue || 0), icon: DollarSign, color: 'from-amber-500 to-orange-500', sub: 'All-time earned', link: null },
     { label: 'App Downloads', value: (stats.appDownloads || 0).toLocaleString(), icon: Smartphone, color: 'from-blue-500 to-indigo-500', sub: 'App installations', link: null },
+    { label: 'Verified Students', value: (stats.verifiedStudents || 0).toLocaleString(), icon: BadgeCheck, color: 'from-cyan-500 to-blue-600', sub: `${stats.students ? Math.round(((stats.verifiedStudents || 0) / stats.students) * 100) : 0}% of registered learners`, link: '/admin/students' },
   ];
 
   const maxSplitDay = useMemo(() => Math.max(1, ...(detail.recentDays || []).flatMap((d) => [d.course || 0, d.powerBatch || 0])), [detail.recentDays]);
@@ -120,11 +131,18 @@ export default function AdminDashboard() {
   const maxSeriesCat = useMemo(() => Math.max(1, ...(detail.testSeriesAnalytics?.categorySplit || []).map((d) => d.count)), [detail.testSeriesAnalytics]);
   const maxTestType = useMemo(() => Math.max(1, ...(detail.testSeriesAnalytics?.typeSplit || []).map((d) => d.count)), [detail.testSeriesAnalytics]);
   const maxProductRevenue = useMemo(() => Math.max(1, ...(detail.monthlyProductRevenue || []).flatMap((d) => [d.courseRevenue || 0, d.powerBatchRevenue || 0])), [detail.monthlyProductRevenue]);
+  const maxVodRevenue = useMemo(() => Math.max(1, ...(detail.vodAnalytics?.monthlyRevenue || []).map((d) => d.revenue || 0)), [detail.vodAnalytics]);
   const maxStudentGrowth = useMemo(() => Math.max(1, ...(detail.studentGrowth || []).map((d) => d.count)), [detail.studentGrowth]);
   const courseAnalytics = detail.courseAnalytics || {};
   const powerAnalytics = detail.powerBatchAnalytics || {};
+  const vodAnalytics = detail.vodAnalytics || {};
   const testSeriesAnalytics = detail.testSeriesAnalytics || {};
   const powerProgress = powerAnalytics.progress || {};
+  const vodCatalog = vodAnalytics.catalog || {};
+  const vodAccess = vodAnalytics.access || {};
+  const vodSubscriptions = vodAnalytics.subscriptions || {};
+  const vodRevenue = vodAnalytics.revenue || {};
+  const vodCycleMap = Object.fromEntries((vodAnalytics.cycleSplit || []).map((item) => [item.cycle, item]));
 
   const upcomingLive = liveClasses
     .filter((lc) => lc.isActive && new Date(lc.scheduledAt) >= new Date())
@@ -269,6 +287,130 @@ export default function AdminDashboard() {
         </div>
       </div>
 
+      <div className="card overflow-hidden border-indigo-100">
+        <div className="bg-gradient-to-r from-indigo-950 via-indigo-800 to-violet-700 p-6 text-white">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h3 className="flex items-center gap-2 font-bold"><Video size={18} className="text-indigo-200" /> VOD Analytics</h3>
+              <p className="mt-1 text-xs font-semibold text-indigo-100/75">Live subscription, collection, access and batch performance from actual VOD records</p>
+            </div>
+            <Link to="/admin/vod-batch" className="inline-flex items-center gap-1 self-start rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-xs font-bold text-white transition hover:bg-white/20">
+              Manage VOD <ArrowRight size={12} />
+            </Link>
+          </div>
+
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+            {[
+              { label: 'Total Batches', value: vodCatalog.total || 0, sub: `${vodCatalog.published || 0} published` },
+              { label: 'Active Access', value: vodAccess.activeAccess || 0, sub: `${vodAccess.uniqueStudents || 0} students` },
+              { label: 'Active Subscriptions', value: vodSubscriptions.active || 0, sub: `${vodSubscriptions.total || 0} created total` },
+              { label: 'Trial Users', value: vodSubscriptions.trialUsers || 0, sub: 'Currently in trial' },
+              { label: 'Estimated MRR', value: formatCurrency(vodSubscriptions.estimatedMrr || 0), sub: 'Quarterly normalized' },
+              { label: 'Collected', value: formatCurrency(vodRevenue.collected || 0), sub: `${vodRevenue.successfulPayments || 0} payments` },
+            ].map((item) => (
+              <div key={item.label} className="rounded-2xl border border-white/15 bg-white/10 px-4 py-3 backdrop-blur-sm">
+                <p className="text-[9px] font-black uppercase tracking-[0.12em] text-indigo-100/75">{item.label}</p>
+                <p className="mt-1 text-xl font-black text-white">{typeof item.value === 'number' ? item.value.toLocaleString('en-IN') : item.value}</p>
+                <p className="mt-0.5 text-[10px] font-semibold text-indigo-100/65">{item.sub}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid gap-5 p-5 lg:grid-cols-3 lg:p-6">
+          <div className="rounded-2xl border border-indigo-100 bg-indigo-50/35 p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h4 className="flex items-center gap-1.5 text-sm font-black text-slate-800"><Activity size={14} className="text-indigo-600" /> Subscription Health</h4>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">Current recurring lifecycle</p>
+              </div>
+              <span className="rounded-full bg-indigo-100 px-2 py-1 text-[9px] font-black uppercase text-indigo-700">Live</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="rounded-xl border border-indigo-100 bg-white p-3">
+                <p className="text-xl font-black text-indigo-700">{vodCycleMap.monthly?.count || 0}</p>
+                <p className="text-[9px] font-black uppercase text-slate-400">Monthly</p>
+              </div>
+              <div className="rounded-xl border border-violet-100 bg-white p-3">
+                <p className="text-xl font-black text-violet-700">{vodCycleMap.quarterly?.count || 0}</p>
+                <p className="text-[9px] font-black uppercase text-slate-400">Quarterly</p>
+              </div>
+              <div className="rounded-xl border border-amber-100 bg-amber-50 p-3">
+                <p className="text-xl font-black text-amber-700">{vodSubscriptions.cancelAtCycleEnd || 0}</p>
+                <p className="text-[9px] font-black uppercase text-amber-700/70">Cancel at renewal</p>
+              </div>
+              <div className={`rounded-xl border p-3 ${vodSubscriptions.needsAttention > 0 ? 'border-rose-100 bg-rose-50' : 'border-emerald-100 bg-emerald-50'}`}>
+                <p className={`text-xl font-black ${vodSubscriptions.needsAttention > 0 ? 'text-rose-700' : 'text-emerald-700'}`}>{vodSubscriptions.needsAttention || 0}</p>
+                <p className={`text-[9px] font-black uppercase ${vodSubscriptions.needsAttention > 0 ? 'text-rose-700/70' : 'text-emerald-700/70'}`}>Needs attention</p>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {(vodAnalytics.statusSplit || []).length ? (vodAnalytics.statusSplit || []).map((item) => (
+                <span key={item.status} className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[9px] font-bold capitalize text-slate-600">{item.status}: {item.count}</span>
+              )) : <p className="py-2 text-xs font-semibold text-slate-400">No subscription activity yet</p>}
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-100 p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h4 className="flex items-center gap-1.5 text-sm font-black text-slate-800"><BarChart2 size={14} className="text-violet-600" /> VOD Collections</h4>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">Razorpay-linked payments · 6 months</p>
+              </div>
+              <span className="text-[10px] font-black text-emerald-600">30D {formatCurrency(vodRevenue.last30Days || 0)}</span>
+            </div>
+            <div className="flex h-36 items-end gap-2">
+              {(vodAnalytics.monthlyRevenue || []).map((month) => (
+                <div key={month.month} className="group/bar flex min-w-0 flex-1 flex-col items-center gap-1">
+                  <span className="text-[8px] font-bold text-violet-700 opacity-0 transition group-hover/bar:opacity-100">{formatCurrency(month.revenue || 0)}</span>
+                  <div
+                    className={`w-full max-w-8 rounded-t-lg bg-gradient-to-t from-indigo-700 to-violet-400 transition-all duration-700 ${month.revenue ? '' : 'opacity-20'}`}
+                    style={{ height: `${month.revenue ? Math.max(6, ((month.revenue || 0) / maxVodRevenue) * 100) : 3}px` }}
+                    title={`${month.month}: ${formatCurrency(month.revenue || 0)} · ${month.payments || 0} payments`}
+                  />
+                  <span className="truncate text-[8px] font-semibold text-slate-400">{month.month}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-3">
+              <div><p className="text-[9px] font-black uppercase text-slate-400">Recurring</p><p className="text-sm font-black text-slate-800">{formatCurrency(vodRevenue.recurring || 0)}</p></div>
+              <div><p className="text-[9px] font-black uppercase text-slate-400">Trial Collection</p><p className="text-sm font-black text-slate-800">{formatCurrency(vodRevenue.trial || 0)}</p></div>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-slate-100 p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h4 className="flex items-center gap-1.5 text-sm font-black text-slate-800"><Trophy size={14} className="text-amber-500" /> Top VOD Batches</h4>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">Access, subscribers and learning progress</p>
+              </div>
+              <span className="text-[9px] font-black uppercase text-slate-400">Top 5</span>
+            </div>
+            <div className="space-y-3">
+              {(vodAnalytics.topBatches || []).length ? (vodAnalytics.topBatches || []).map((batch, index) => (
+                <div key={batch._id || index} className="flex items-center gap-3">
+                  <div className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-indigo-600 text-xs font-black text-white">{index + 1}</div>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-black text-slate-800">{batch.title || 'Untitled VOD Batch'}</p>
+                    <p className="mt-0.5 text-[9px] font-semibold text-slate-400">{batch.activeAccess || 0}/{batch.enrollmentCount || 0} access · {batch.activeSubscriptions || 0} active subs</p>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-indigo-500" style={{ width: `${Math.min(100, Math.max(0, batch.avgProgress || 0))}%` }} /></div>
+                  </div>
+                  <div className="shrink-0 text-right"><p className="text-xs font-black text-emerald-600">{formatCurrency(batch.revenue || 0)}</p><p className="text-[8px] font-bold text-slate-400">{batch.avgProgress || 0}% avg</p></div>
+                </div>
+              )) : <div className="py-10 text-center"><Video className="mx-auto text-slate-300" size={28} /><p className="mt-2 text-xs font-semibold text-slate-400">No VOD enrollments yet</p></div>}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-slate-100 bg-slate-50 px-6 py-3 text-[10px] font-bold text-slate-500">
+          <span><strong className="text-slate-800">{vodCatalog.paid || 0}</strong> paid batches</span>
+          <span><strong className="text-slate-800">{vodCatalog.free || 0}</strong> free batches</span>
+          <span><strong className="text-slate-800">{vodAccess.avgProgress || 0}%</strong> average progress</span>
+          <span><strong className="text-slate-800">{vodSubscriptions.expiringSoon || 0}</strong> access cycles ending in 7 days</span>
+          <span><strong className="text-slate-800">{vodSubscriptions.cancelled || 0}</strong> ended subscriptions</span>
+        </div>
+      </div>
+
       <div className="card p-6 overflow-hidden border-sky-100">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-5">
           <div>
@@ -355,7 +497,7 @@ export default function AdminDashboard() {
                 <Users size={20} />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900">Pending 1:1 Session Requests</h3>
+                <h3 className="font-bold text-slate-900">Pending 1:1 Mentorship Requests</h3>
                 <p className="mt-0.5 text-xs font-semibold text-slate-500">
                   {mentorshipRequests.length} student request{mentorshipRequests.length > 1 ? 's' : ''} waiting to be scheduled.
                 </p>

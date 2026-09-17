@@ -10,10 +10,65 @@ import CoinRedemption from '../models/CoinRedemption.js';
 import { signToken } from '../middleware/auth.js';
 import { sendWelcomeEmail } from '../services/email.js';
 import { sendSmsOtp, sendWhatsappOtp } from '../services/smsWhatsapp.js';
+import {
+  ACQUISITION_SOURCE_OPTIONS,
+  acquisitionSourceLabel,
+  normalizeAcquisitionSource,
+} from '../utils/acquisitionSource.js';
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 const genStudentId = () =>
   'CHEM' + Date.now().toString().slice(-6) + Math.floor(Math.random() * 90 + 10);
+
+const PROFILE_TYPES = ['academic', 'skill'];
+const SKILL_GRADES = ['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'];
+const SKILL_BOARDS = ['CBSE', 'ICSE', 'IB', 'IGCSE', 'State Board'];
+const SKILLS = ['Vedic Math', 'AI Classroom'];
+const PROFILE_LANGUAGES = ['English', 'Hinglish'];
+
+const cleanProfileValue = (value) => String(value || '').trim();
+
+const normalizeRegistrationProfile = (body = {}) => {
+  const profileType = cleanProfileValue(body.profileType).toLowerCase();
+  if (!PROFILE_TYPES.includes(profileType)) {
+    throw new Error('Please choose Academic Details or Skill Details');
+  }
+
+  if (profileType === 'academic') {
+    const academic = {
+      grade: cleanProfileValue(body.grade),
+      stream: cleanProfileValue(body.stream),
+      board: cleanProfileValue(body.board),
+      exams: cleanProfileValue(body.exams),
+      language: cleanProfileValue(body.language),
+      state: cleanProfileValue(body.state),
+      city: cleanProfileValue(body.city),
+      category: cleanProfileValue(body.category),
+    };
+    if (Object.values(academic).some((value) => !value)) {
+      throw new Error('Please complete all mandatory Academic Details');
+    }
+    return { profileType, ...academic };
+  }
+
+  const rawSkill = body.skillDetails || {};
+  const skillDetails = {
+    grade: cleanProfileValue(rawSkill.grade),
+    board: cleanProfileValue(rawSkill.board),
+    skill: cleanProfileValue(rawSkill.skill),
+    language: cleanProfileValue(rawSkill.language),
+    state: cleanProfileValue(rawSkill.state),
+    city: cleanProfileValue(rawSkill.city),
+  };
+  if (Object.values(skillDetails).some((value) => !value)) {
+    throw new Error('Please complete all mandatory Skill Details');
+  }
+  if (!SKILL_GRADES.includes(skillDetails.grade)) throw new Error('Please select a valid Skill class');
+  if (!SKILL_BOARDS.includes(skillDetails.board)) throw new Error('Please select a valid Skill board');
+  if (!SKILLS.includes(skillDetails.skill)) throw new Error('Please select a valid Skill');
+  if (!PROFILE_LANGUAGES.includes(skillDetails.language)) throw new Error('Please select a valid preferred language');
+  return { profileType, skillDetails };
+};
 
 /** SHA-256 of the raw JWT to store as session key */
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -88,19 +143,38 @@ const safeUser = (user) => ({
   city: user.city || '',
   state: user.state || '',
   category: user.category || '',
+  profileType: user.profileType || '',
+  skillDetails: {
+    grade: user.skillDetails?.grade || '',
+    board: user.skillDetails?.board || '',
+    skill: user.skillDetails?.skill || '',
+    language: user.skillDetails?.language || '',
+    state: user.skillDetails?.state || '',
+    city: user.skillDetails?.city || '',
+  },
   // Streak & Wallet
   coins: user.coins || 0,
   streak: user.streak || 0,
   longestStreak: user.longestStreak || 0,
   activeDays: user.activeDays || [],
   lastLoginDate: user.lastLoginDate,
+  lastAccessAt: user.lastAccessAt,
+  verifiedStudent: Boolean(user.verifiedStudent),
+  identityVerificationMethod: user.identityVerificationMethod || '',
   streakFrozen: user.streakFrozen || false,
   // Referral
   referredBy: user.referredBy || '',
   referralCount: user.referralCount || 0,
+  acquisitionSource: user.acquisitionSource || '',
+  acquisitionSourceOther: user.acquisitionSourceOther || '',
+  acquisitionSourceLabel: acquisitionSourceLabel(user.acquisitionSource, user.acquisitionSourceOther),
+  acquisitionSourceSubmittedAt: user.acquisitionSourceSubmittedAt || null,
   // Verification states
   isEmailVerified: user.isEmailVerified || false,
   isWhatsappVerified: user.isWhatsappVerified || false,
+  communicationConsent: Boolean(user.communicationConsent),
+  communicationConsentUpdatedAt: user.communicationConsentUpdatedAt || null,
+  communicationConsentSource: user.communicationConsentSource || '',
 });
 
 /** Parse User-Agent into readable device string */
@@ -139,6 +213,7 @@ const createSession = async (userId, token, req) => {
     ip: clientIp(req),
     lastActive: new Date(),
   });
+  await User.updateOne({ _id: userId }, { $set: { lastAccessAt: new Date() } });
 
   if (user && user.email) {
     const { sendLoginNotificationEmail } = await import('../services/email.js');
@@ -273,9 +348,9 @@ export const register = asyncHandler(async (req, res) => {
     });
   }
 
-  // Generate Email and WhatsApp Verification OTPs (only for students)
+  // Verify email first. WhatsApp verification happens inside the dashboard so
+  // the student can correct a mistyped number without being locked out.
   if (user.role === 'student') {
-    // 1. Email OTP
     const emailCode = String(Math.floor(100000 + Math.random() * 900000));
     const emailCodeHash = await bcrypt.hash(emailCode, 10);
     await OTP.deleteMany({ userId: user._id, purpose: 'email_verification' });
@@ -287,19 +362,6 @@ export const register = asyncHandler(async (req, res) => {
       purpose: 'email_verification',
     });
     await sendOtpEmail(user.email, emailCode, user.name);
-
-    // 2. WhatsApp OTP
-    const whatsappCode = String(Math.floor(100000 + Math.random() * 900000));
-    const whatsappCodeHash = await bcrypt.hash(whatsappCode, 10);
-    await OTP.deleteMany({ userId: user._id, purpose: 'whatsapp_verification' });
-    await OTP.create({
-      userId: user._id,
-      email: user.email,
-      codeHash: whatsappCodeHash,
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000), // 15 mins
-      purpose: 'whatsapp_verification',
-    });
-    await sendWhatsappOtp(user.phone, whatsappCode);
 
     const tempToken = signToken({ _id: user._id, role: user.role });
     return res.status(201).json({ requiresVerification: true, tempToken, email: user.email, phone: user.phone });
@@ -328,8 +390,7 @@ export const login = asyncHandler(async (req, res) => {
   }
 
   // ── Verification Check (only for students) ──
-  if (user.role === 'student' && (!user.isEmailVerified || !user.isWhatsappVerified)) {
-    // 1. Email OTP
+  if (user.role === 'student' && !user.isEmailVerified) {
     const emailCode = String(Math.floor(100000 + Math.random() * 900000));
     const emailCodeHash = await bcrypt.hash(emailCode, 10);
     await OTP.deleteMany({ userId: user._id, purpose: 'email_verification' });
@@ -341,19 +402,6 @@ export const login = asyncHandler(async (req, res) => {
       purpose: 'email_verification',
     });
     await sendOtpEmail(user.email, emailCode, user.name);
-
-    // 2. WhatsApp OTP
-    const whatsappCode = String(Math.floor(100000 + Math.random() * 900000));
-    const whatsappCodeHash = await bcrypt.hash(whatsappCode, 10);
-    await OTP.deleteMany({ userId: user._id, purpose: 'whatsapp_verification' });
-    await OTP.create({
-      userId: user._id,
-      email: user.email,
-      codeHash: whatsappCodeHash,
-      expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-      purpose: 'whatsapp_verification',
-    });
-    await sendWhatsappOtp(user.phone, whatsappCode);
 
     const tempToken = signToken({ _id: user._id, role: user.role });
     return res.json({ requiresVerification: true, tempToken, email: user.email, phone: user.phone });
@@ -412,10 +460,10 @@ export const verifyOtp = asyncHandler(async (req, res) => {
 
 /** POST /api/auth/verify-email — verify signup OTP */
 export const verifyEmailSignup = asyncHandler(async (req, res) => {
-  const { emailCode, whatsappCode } = req.body;
-  if (!emailCode || !whatsappCode) {
+  const { emailCode } = req.body;
+  if (!emailCode) {
     res.status(400);
-    throw new Error('Both Email verification code and WhatsApp verification code are required');
+    throw new Error('Email verification code is required');
   }
   const userId = req.user._id;
 
@@ -434,28 +482,10 @@ export const verifyEmailSignup = asyncHandler(async (req, res) => {
     throw new Error('Invalid email verification code');
   }
 
-  // 2. Verify WhatsApp OTP
-  const whatsappRecord = await OTP.findOne({ userId, purpose: 'whatsapp_verification', used: false });
-  if (!whatsappRecord) {
-    res.status(400);
-    throw new Error('No pending WhatsApp verification code found.');
-  }
-  if (whatsappRecord.expiresAt < new Date()) {
-    res.status(400);
-    throw new Error('WhatsApp verification code expired. Please register/login again.');
-  }
-  if (!(await bcrypt.compare(String(whatsappCode), whatsappRecord.codeHash))) {
-    res.status(400);
-    throw new Error('Invalid WhatsApp verification code');
-  }
-
-  // Mark both as used
+  // WhatsApp remains unverified and is completed after dashboard entry.
   await OTP.findByIdAndUpdate(emailRecord._id, { used: true });
-  await OTP.findByIdAndUpdate(whatsappRecord._id, { used: true });
-  
-  let user = await User.findByIdAndUpdate(userId, { 
-    isEmailVerified: true, 
-    isWhatsappVerified: true 
+  let user = await User.findByIdAndUpdate(userId, {
+    isEmailVerified: true,
   }, { new: true });
   user = await updateUserStreakAndCoins(user);
   const token = signToken(user);
@@ -562,6 +592,87 @@ export const me = asyncHandler(async (req, res) => {
   res.json(responseData);
 });
 
+const acquisitionRecord = (user) => ({
+  completed: Boolean(user?.acquisitionSource),
+  source: user?.acquisitionSource || '',
+  other: user?.acquisitionSourceOther || '',
+  label: acquisitionSourceLabel(user?.acquisitionSource, user?.acquisitionSourceOther),
+  submittedAt: user?.acquisitionSourceSubmittedAt || null,
+});
+
+// GET /api/auth/acquisition-source
+export const getAcquisitionSource = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id)
+    .select('role acquisitionSource acquisitionSourceOther acquisitionSourceSubmittedAt')
+    .lean();
+  if (!user) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+  res.set('Cache-Control', 'private, no-store');
+  res.json({
+    ...acquisitionRecord(user),
+    options: ACQUISITION_SOURCE_OPTIONS,
+  });
+});
+
+// POST /api/auth/acquisition-source
+export const submitAcquisitionSource = asyncHandler(async (req, res) => {
+  if (req.user.role !== 'student') {
+    res.status(403);
+    throw new Error('This question is only available for student accounts');
+  }
+
+  let normalized;
+  try {
+    normalized = normalizeAcquisitionSource(req.body);
+  } catch (error) {
+    res.status(400);
+    throw error;
+  }
+
+  const submittedAt = new Date();
+  // First-touch acquisition data must not be overwritten. The conditional
+  // update makes simultaneous submissions deterministic: only one can win.
+  let user = await User.findOneAndUpdate(
+    {
+      _id: req.user._id,
+      role: 'student',
+      $or: [
+        { acquisitionSource: '' },
+        { acquisitionSource: { $exists: false } },
+      ],
+    },
+    {
+      $set: {
+        acquisitionSource: normalized.source,
+        acquisitionSourceOther: normalized.other,
+        acquisitionSourceSubmittedAt: submittedAt,
+      },
+    },
+    { new: true, runValidators: true }
+  );
+
+  let alreadySubmitted = false;
+  if (!user) {
+    alreadySubmitted = true;
+    user = await User.findById(req.user._id);
+  }
+  if (!user) {
+    res.status(404);
+    throw new Error('User not found');
+  }
+
+  res.set('Cache-Control', 'private, no-store');
+  res.status(alreadySubmitted ? 200 : 201).json({
+    saved: true,
+    alreadySubmitted,
+    message: alreadySubmitted ? 'Your original response is already saved.' : 'Thanks! Your response has been saved.',
+    record: acquisitionRecord(user),
+    user: safeUser(user),
+  });
+});
+
 export const redeemCoins = asyncHandler(async (req, res) => {
   const { cost, title } = req.body;
   if (!cost || cost < 250) {
@@ -597,7 +708,7 @@ export const getCoinRedemptions = asyncHandler(async (req, res) => {
 });
 
 export const updateMe = asyncHandler(async (req, res) => {
-  const { name, phone, avatar, password, currentPassword, grade, stream, board, exams, language, city, state, category } = req.body;
+  const { name, phone, avatar, password, currentPassword, grade, stream, board, exams, language, city, state, category, profileType, skillDetails, communicationConsent } = req.body;
   const user = await User.findById(req.user._id);
   if (!user) { res.status(404); throw new Error('User not found'); }
   if (name) user.name = name;
@@ -611,11 +722,54 @@ export const updateMe = asyncHandler(async (req, res) => {
   if (city !== undefined) user.city = city;
   if (state !== undefined) user.state = state;
   if (category !== undefined) user.category = category;
+  if (communicationConsent !== undefined) {
+    if (typeof communicationConsent !== 'boolean') {
+      res.status(400);
+      throw new Error('Communication consent must be Yes or No');
+    }
+    user.communicationConsent = communicationConsent;
+    user.communicationConsentUpdatedAt = new Date();
+    user.communicationConsentSource = 'profile';
+  }
+  if (profileType !== undefined) {
+    const cleanType = cleanProfileValue(profileType).toLowerCase();
+    if (!PROFILE_TYPES.includes(cleanType)) {
+      res.status(400);
+      throw new Error('Please choose Academic Details or Skill Details');
+    }
+    user.profileType = cleanType;
+  }
+  if (skillDetails !== undefined) {
+    const nextSkillDetails = {
+      grade: cleanProfileValue(skillDetails?.grade),
+      board: cleanProfileValue(skillDetails?.board),
+      skill: cleanProfileValue(skillDetails?.skill),
+      language: cleanProfileValue(skillDetails?.language),
+      state: cleanProfileValue(skillDetails?.state),
+      city: cleanProfileValue(skillDetails?.city),
+    };
+    if (Object.values(nextSkillDetails).some((value) => !value)) {
+      res.status(400);
+      throw new Error('Please complete all mandatory Skill Details');
+    }
+    if (!SKILL_GRADES.includes(nextSkillDetails.grade) || !SKILL_BOARDS.includes(nextSkillDetails.board) || !SKILLS.includes(nextSkillDetails.skill) || !PROFILE_LANGUAGES.includes(nextSkillDetails.language)) {
+      res.status(400);
+      throw new Error('Please select valid Skill Details');
+    }
+    user.skillDetails = nextSkillDetails;
+  }
+  if (profileType !== undefined && user.profileType === 'academic') {
+    const academicDetails = [user.grade, user.stream, user.board, user.exams, user.language, user.state, user.city, user.category];
+    if (academicDetails.some((value) => !cleanProfileValue(value))) {
+      res.status(400);
+      throw new Error('Please complete all mandatory Academic Details');
+    }
+  }
 
   // Check profile completion reward (one-time)
   if (!user.profileCompleteRewarded) {
-    const isProfileComplete = 
-      user.grade?.trim() && 
+    const academicComplete =
+      user.grade?.trim() &&
       user.stream?.trim() && 
       user.board?.trim() && 
       user.exams?.trim() && 
@@ -623,6 +777,14 @@ export const updateMe = asyncHandler(async (req, res) => {
       user.city?.trim() &&
       user.state?.trim() &&
       user.category?.trim();
+    const skillComplete =
+      user.skillDetails?.grade?.trim() &&
+      user.skillDetails?.board?.trim() &&
+      user.skillDetails?.skill?.trim() &&
+      user.skillDetails?.language?.trim() &&
+      user.skillDetails?.state?.trim() &&
+      user.skillDetails?.city?.trim();
+    const isProfileComplete = user.profileType === 'skill' ? skillComplete : academicComplete;
       
     if (isProfileComplete) {
       user.coins = (user.coins || 0) + 10;
@@ -802,8 +964,11 @@ export const googleAuth = asyncHandler(async (req, res) => {
   }
 
   // Verify client ID audience match
-  const allowedClientId = '731893542358-lt0ardf07akolsj7k6v8ebr3idsg94sf.apps.googleusercontent.com';
-  if (payload.aud !== allowedClientId && payload.azp !== allowedClientId) {
+  const allowedClientIds = String(process.env.GOOGLE_CLIENT_ID || '731893542358-lt0ardf07akolsj7k6v8ebr3idsg94sf.apps.googleusercontent.com')
+    .split(',')
+    .map((value) => value.trim())
+    .filter(Boolean);
+  if (!allowedClientIds.includes(payload.aud) && !allowedClientIds.includes(payload.azp)) {
     res.status(400);
     throw new Error('Unauthorized Google Client ID');
   }
@@ -957,6 +1122,8 @@ export const sendLoginOtp = asyncHandler(async (req, res) => {
     codeHash,
     expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
     purpose: 'login_otp',
+    channel: isPhone ? 'whatsapp' : 'email',
+    target: isPhone ? user.phone : user.email,
   });
 
   // Dispatch OTP
@@ -1001,9 +1168,9 @@ export const verifyLoginOtp = asyncHandler(async (req, res) => {
   await OTP.findByIdAndUpdate(record._id, { used: true });
 
   let user = await User.findById(userId);
-  if (!user.isEmailVerified || !user.isWhatsappVerified) {
-    user.isEmailVerified = true;
-    user.isWhatsappVerified = true;
+  if (!user.isEmailVerified || (record.channel === 'whatsapp' && !user.isWhatsappVerified)) {
+    if (record.channel === 'email') user.isEmailVerified = true;
+    if (record.channel === 'whatsapp') user.isWhatsappVerified = true;
     await user.save();
     // Send welcome email (non-blocking)
     sendWelcomeEmail(user.email, user.name, user.studentId).catch(() => {});
@@ -1018,13 +1185,23 @@ export const verifyLoginOtp = asyncHandler(async (req, res) => {
 
 /** POST /api/auth/request-phone-verification — Send WhatsApp OTP for logged-in user */
 export const requestPhoneVerification = asyncHandler(async (req, res) => {
-  const { phone } = req.body;
+  const { phone, communicationConsent } = req.body;
+  if (communicationConsent !== true) {
+    res.status(400);
+    throw new Error('Please accept the communication consent to verify WhatsApp');
+  }
   if (!phone || !/^\+?\d{9,15}$/.test(phone.trim())) {
     res.status(400);
     throw new Error('A valid phone number is required');
   }
 
   const targetVal = phone.trim();
+
+  const existingPhoneOwner = await User.findOne({ phone: targetVal, _id: { $ne: req.user._id } }).select('_id');
+  if (existingPhoneOwner) {
+    res.status(409);
+    throw new Error('This WhatsApp number is already linked to another account. Please use a different number.');
+  }
 
   // Generate a 6-digit OTP
   const code = String(Math.floor(100000 + Math.random() * 900000));
@@ -1038,6 +1215,8 @@ export const requestPhoneVerification = asyncHandler(async (req, res) => {
     codeHash,
     expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
     purpose: 'phone_verification',
+    channel: 'whatsapp',
+    target: targetVal,
   });
 
   // Dispatch OTP
@@ -1048,7 +1227,7 @@ export const requestPhoneVerification = asyncHandler(async (req, res) => {
 
 /** POST /api/auth/verify-phone-verification — Verify OTP and link/merge accounts */
 export const verifyPhoneVerification = asyncHandler(async (req, res) => {
-  const { code, phone } = req.body;
+  const { code, phone, communicationConsent } = req.body;
   if (!code || !phone) {
     res.status(400);
     throw new Error('Code and phone number are required');
@@ -1071,6 +1250,14 @@ export const verifyPhoneVerification = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Invalid verification code');
   }
+  if (communicationConsent !== true) {
+    res.status(400);
+    throw new Error('Communication consent is required for WhatsApp verification');
+  }
+  if (record.target && record.target !== targetPhone) {
+    res.status(400);
+    throw new Error('This OTP was sent to a different number. Please request a new code.');
+  }
 
   await OTP.findByIdAndUpdate(record._id, { used: true });
 
@@ -1078,6 +1265,11 @@ export const verifyPhoneVerification = asyncHandler(async (req, res) => {
   const conflictingUser = await User.findOne({ phone: targetPhone, _id: { $ne: userId } });
 
   if (conflictingUser) {
+    res.status(409);
+    throw new Error('This WhatsApp number is already linked to another account. Please use a different number.');
+  }
+
+  if (false && conflictingUser) {
     // Dynamic imports for related models to perform merging
     const Enrollment = (await import('../models/Enrollment.js')).default;
     const TestSeriesEnrollment = (await import('../models/TestSeriesEnrollment.js')).default;
@@ -1162,7 +1354,13 @@ export const verifyPhoneVerification = asyncHandler(async (req, res) => {
   // Update current user details
   const updatedUser = await User.findByIdAndUpdate(
     userId,
-    { phone: targetPhone, isWhatsappVerified: true },
+    {
+      phone: targetPhone,
+      isWhatsappVerified: true,
+      communicationConsent: true,
+      communicationConsentUpdatedAt: new Date(),
+      communicationConsentSource: 'whatsapp_verification',
+    },
     { new: true }
   );
 
@@ -1179,6 +1377,33 @@ export const requestEmailChange = asyncHandler(async (_req, res) => {
 export const verifyEmailChange = asyncHandler(async (_req, res) => {
   res.status(403);
   throw new Error('Email address cannot be changed. Please contact support if your registered email is incorrect.');
+});
+
+/** GET /api/auth/product-tours — cross-device student tour progress */
+export const getProductTours = asyncHandler(async (req, res) => {
+  const user = await User.findById(req.user._id).select('productTours').lean();
+  res.json({
+    newStudentCompletedAt: user?.productTours?.newStudentCompletedAt || null,
+    featureKeys: user?.productTours?.featureKeys || [],
+    contextualKeys: user?.productTours?.contextualKeys || [],
+  });
+});
+
+/** POST /api/auth/product-tours/complete — idempotently record finish or skip */
+export const completeProductTour = asyncHandler(async (req, res) => {
+  const type = String(req.body.type || '');
+  const key = String(req.body.key || '').trim().slice(0, 80);
+  if (!['new_student', 'feature', 'contextual'].includes(type)) {
+    return res.status(400).json({ message: 'Invalid product tour type' });
+  }
+  if (type !== 'new_student' && !/^[a-z0-9][a-z0-9_-]{0,79}$/i.test(key)) {
+    return res.status(400).json({ message: 'Invalid product tour key' });
+  }
+  const update = type === 'new_student'
+    ? { $set: { 'productTours.newStudentCompletedAt': new Date() } }
+    : { $addToSet: { [`productTours.${type === 'feature' ? 'featureKeys' : 'contextualKeys'}`]: key } };
+  await User.updateOne({ _id: req.user._id }, update);
+  res.json({ completed: true, type, key: type === 'new_student' ? 'new-student' : key });
 });
 
 

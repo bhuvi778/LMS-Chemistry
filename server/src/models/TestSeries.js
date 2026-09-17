@@ -19,6 +19,7 @@ const testSeriesSchema = new mongoose.Schema(
     subject: { type: String, default: 'Chemistry' },
     examTags: [{ type: String }],
     thumbnail: { type: String, default: '' },
+    priority: { type: Number, default: 0, min: 0, index: true },
 
     // Series type
     seriesType: {

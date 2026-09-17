@@ -4,6 +4,13 @@ import User from '../models/User.js';
 import Enrollment from '../models/Enrollment.js';
 import { notifyMany } from './notification.controller.js';
 import { sendDoubtAnsweredEmail } from '../services/email.js';
+import { deriveDoubtPlan } from '../utils/doubtEntitlement.js';
+
+const getStudentDoubtPlan = async (studentId) => {
+  const enrollments = await Enrollment.find({ student: studentId, paymentStatus: 'paid' })
+    .populate('course', 'isVodCourse isPowerCourse isFree title');
+  return deriveDoubtPlan(enrollments);
+};
 
 // ─── Student: post a doubt ─────────────────────────────────────────────────
 export const createDoubt = asyncHandler(async (req, res) => {
@@ -11,14 +18,14 @@ export const createDoubt = asyncHandler(async (req, res) => {
   if (!question?.trim()) { res.status(400); throw new Error('Question is required'); }
 
   if (req.user.role !== 'admin') {
-    const activeEnrollments = await Enrollment.find({ student: req.user._id, paymentStatus: 'paid' });
-    if (activeEnrollments.length === 0) {
+    const { planType: plan, enrollments: activeEnrollments } = await getStudentDoubtPlan(req.user._id);
+    if (plan === 'none') {
       res.status(403);
-      throw new Error('You must be enrolled in at least one active course to ask doubts.');
+      throw new Error('Ask Doubts is included with an active paid Standard Starter, Pro or Infinity course. VOD Batch access does not include this benefit.');
     }
 
     if (course) {
-      const enrolled = activeEnrollments.find((e) => e.course.toString() === course.toString());
+      const enrolled = activeEnrollments.find((e) => String(e.course?._id || e.course) === String(course));
       if (!enrolled) {
         res.status(403);
         throw new Error('You are not enrolled in this course.');
@@ -28,12 +35,6 @@ export const createDoubt = asyncHandler(async (req, res) => {
         throw new Error('This course is currently paused. Please resume it to ask doubts.');
       }
     }
-
-    // Find highest active plan across all courses
-    let plan = 'batch';
-    const plans = activeEnrollments.map(e => e.planType || 'batch');
-    if (plans.includes('infinity')) plan = 'infinity';
-    else if (plans.includes('pro')) plan = 'pro';
 
     if (plan === 'batch' || plan === 'pro') {
       const limit = plan === 'batch' ? 1 : 3;
@@ -164,24 +165,15 @@ export const doubtStats = asyncHandler(async (_req, res) => {
 
 // ─── Student: get weekly doubt usage status ─────────────────────────────────
 export const getDoubtUsage = asyncHandler(async (req, res) => {
-  const enrollments = await Enrollment.find({ student: req.user._id, paymentStatus: 'paid' });
+  const entitlement = req.user.role === 'admin'
+    ? { planType: 'infinity' }
+    : await getStudentDoubtPlan(req.user._id);
 
-  if (enrollments.length === 0 && req.user.role !== 'admin') {
+  if (entitlement.planType === 'none') {
     return res.json({ planType: 'none', limit: 0, used: 0, remaining: 0 });
   }
 
-  // Determine highest planType
-  let planType = 'batch';
-  if (req.user.role === 'admin') {
-    planType = 'infinity';
-  } else {
-    const plans = enrollments.map(e => e.planType || 'batch');
-    if (plans.includes('infinity')) {
-      planType = 'infinity';
-    } else if (plans.includes('pro')) {
-      planType = 'pro';
-    }
-  }
+  const planType = entitlement.planType;
 
   // Define limit based on planType
   let limit = 1;

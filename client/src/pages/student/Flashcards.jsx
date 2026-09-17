@@ -6,8 +6,6 @@ import {
   RotateCw,
   Check,
   X,
-  Sparkles,
-  Filter,
   RotateCcw,
   BookOpen,
   HelpCircle,
@@ -18,6 +16,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client.js';
+import ArenaHero from '../../components/PrepArenaHero.jsx';
 
 export default function Flashcards() {
   const [loading, setLoading] = useState(true);
@@ -345,27 +344,27 @@ export default function Flashcards() {
         }
       `}</style>
 
-      {/* Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-extrabold text-slate-800 flex items-center gap-2">
-            <Sparkles className="text-brand-500 animate-pulse" size={24} />
-            Flashcard
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Master Chemistry concepts with interactive flashcards. Progress is autosaved.
-          </p>
-        </div>
-        {activeChapter && (
+      <ArenaHero
+        eyebrow="Prep Arena · Active recall"
+        title="Flash"
+        accent="Cards"
+        description="Master Chemistry with interactive recall cards, focused review queues and progress that is saved automatically."
+        icon={Layers}
+        stats={[
+          [chapters.length, 'Chapters'],
+          [allCards.length, 'Cards'],
+          [Object.keys(knownCards).filter((cardId) => allCards.some((card) => card._id === cardId)).length, 'Mastered'],
+        ]}
+        action={activeChapter ? (
           <button
+            type="button"
             onClick={resetAllProgressForChapter}
-            className="flex items-center gap-2 text-xs font-bold text-slate-500 bg-slate-100 hover:bg-slate-200/80 hover:text-slate-700 px-4 py-2.5 rounded-xl transition"
+            className="inline-flex items-center gap-2 rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-black text-white backdrop-blur transition hover:bg-white/20"
           >
-            <RotateCcw size={14} />
-            Reset Chapter Progress
+            <RotateCcw size={14} /> Reset {activeChapter.name} Progress
           </button>
-        )}
-      </div>
+        ) : null}
+      />
 
       {/* Main Responsive Grid Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -475,17 +474,31 @@ export default function Flashcards() {
         <div className="lg:col-span-8 space-y-6">
 
           {/* Filtering Header Bar */}
-          <div className="bg-white border border-slate-100 rounded-3xl p-4 shadow-soft flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs text-slate-500">
-              <Filter size={13} />
-              <span>Filters:</span>
-            </div>
-
-            {/* Status Filter */}
+          <div className="grid gap-3 rounded-3xl border border-slate-100 bg-white p-4 shadow-soft sm:grid-cols-2 xl:grid-cols-[1fr_170px_170px]">
+            <label className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search question or answer..."
+                className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-3 text-xs font-bold text-slate-650 outline-none focus:border-brand-400"
+              />
+            </label>
+            <select
+              value={difficultyFilter}
+              onChange={(e) => setDifficultyFilter(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-600 outline-none focus:border-brand-400"
+            >
+              <option value="all">All Difficulties</option>
+              <option value="Easy">Easy</option>
+              <option value="Medium">Medium</option>
+              <option value="Hard">Hard</option>
+            </select>
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="text-xs font-bold text-slate-600 bg-slate-50 border border-slate-100 px-3 py-2 rounded-xl focus:outline-none focus:ring-1 focus:ring-brand-400 cursor-pointer"
+              className="cursor-pointer rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-600 outline-none focus:border-brand-400"
             >
               <option value="all">All Cards</option>
               <option value="unseen">Unseen</option>

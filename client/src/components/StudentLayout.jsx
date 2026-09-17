@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { Component, useState, useEffect, useRef, useCallback } from 'react';
 import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api/client.js';
@@ -15,6 +15,7 @@ import {
   Users,
   User,
   ShoppingBag,
+  Store,
   Rss,
   Phone,
   Shield,
@@ -31,6 +32,7 @@ import {
   MessageSquare,
   Clock,
   BookOpen,
+  BookMarked,
   Bookmark,
   Flag,
   Calendar,
@@ -44,8 +46,27 @@ import {
   Youtube,
   Instagram,
   Facebook,
+  Beaker,
+  Thermometer,
+  FlaskConical,
+  Atom,
+  TrendingUp,
+  GraduationCap,
+  Microscope,
+  BrainCircuit,
+  CircleDot,
+  Target,
+  Infinity as InfinityIcon,
+  Pause,
+  Play,
+  Timer,
 } from 'lucide-react';
 import ThemeToggle from './ThemeToggle.jsx';
+import ProfileOnboardingModal, { isLearningProfileComplete } from './ProfileOnboardingModal.jsx';
+import WhatsappVerificationModal from './WhatsappVerificationModal.jsx';
+import AcquisitionSourceModal from './AcquisitionSourceModal.jsx';
+import VerifiedStudentBadge from './VerifiedStudentBadge.jsx';
+import StudentProductTour from './StudentProductTour.jsx';
 
 const WhatsAppIcon = ({ size = 16, className = 'text-slate-400' }) => (
   <svg
@@ -72,6 +93,7 @@ const NAV_PLAN_ACCESS = {
   '/student/syllabus-tracker': ['pro', 'infinity'],
   '/student/planner': ['pro', 'infinity'],
   '/student/ask-prepiify': ['pro', 'infinity'],
+  '/student/doubts': ['batch', 'pro', 'infinity'],
   '/student/mentorship': ['infinity'],
 };
 
@@ -91,13 +113,21 @@ const navSections = [
     items: [
       { to: '/student/courses', label: 'Courses', icon: BookOpen },
       { to: '/student/power-batch', label: 'Power Batch', icon: Calendar },
-      { to: '/student/test-series', label: 'My Test Series', icon: Layers },
+      { to: '/student/vod-batch', label: 'VOD Batch', icon: Video, badge: 'NEW' },
       { to: '/student/live-classes', label: 'Live Classes', icon: Video },
       { to: '/student/yt-lectures', label: 'YT Lectures', icon: Youtube, badge: 'FREE' },
       { to: '/student/library', label: 'Library', icon: Library },
       { to: '/student/downloads', label: 'My Downloads', icon: DownloadCloud },
       { to: '/student/doubts', label: 'Ask Doubts', icon: HelpCircle },
     ]
+  },
+  {
+    title: 'Ace E- Store',
+    icon: Store,
+    isDirect: true,
+    items: [
+      { to: '/student/ace-store', label: 'Ace E- Store', icon: Store, badge: 'NEW' },
+    ],
   },
   {
     title: 'PRACTICE HUB',
@@ -111,6 +141,14 @@ const navSections = [
     ]
   },
   {
+    title: 'TEST SERIES',
+    icon: Layers,
+    isDirect: true,
+    items: [
+      { to: '/student/test-series', label: 'Test Series', icon: Layers },
+    ],
+  },
+  {
     title: 'ACE TRACK',
     icon: Sparkles,
     items: [
@@ -121,12 +159,58 @@ const navSections = [
     ]
   },
   {
+    title: 'ACE CHEM TOOLS',
+    icon: Beaker,
+    items: [
+      { to: '/student/chem-tools/temperature', label: 'Celsius to Fahrenheit', icon: Thermometer },
+      { to: '/student/chem-tools/mole-calculators', label: 'Mole Calculators', icon: FlaskConical },
+      { to: '/student/chem-tools/dictionary', label: 'Dictionary', icon: BookMarked },
+      { to: '/student/chem-tools/periodic-table', label: 'Periodic Table', icon: Atom },
+      { to: '/student/chem-tools/periodic-trends', label: 'Periodic Trends', icon: TrendingUp, badge: 'NEW' },
+      { to: '/student/chem-tools/ions', label: 'Common Ions', icon: CircleDot },
+    ]
+  },
+  {
+    title: 'ACE SKILLS',
+    icon: GraduationCap,
+    items: [
+      { to: '/student/ace-skills/chem-labs', label: 'Chem Labs', icon: Microscope, badge: 'NEW' },
+      { to: '/student/ace-skills/vedic-maths', label: 'Vedic Maths', icon: BrainCircuit },
+    ]
+  },
+  {
+    title: 'AI CLASSROOM',
+    icon: Sparkles,
+    isDirect: true,
+    items: [
+      { to: '/student/ace-skills/ai-classroom', label: 'AI Classroom', icon: Sparkles, badge: 'GenZ' },
+    ],
+  },
+  {
+    title: 'ACE ONE',
+    icon: Sparkles,
+    items: [
+      { to: '/student/ace-one/self-learn', label: 'Self Learn', icon: BrainCircuit },
+      { to: '/student/ace-one/infinite-practice', label: 'Infinite Practice', icon: InfinityIcon },
+    ]
+  },
+  {
     title: 'PREP ARENA',
     icon: Layers,
     items: [
-      { to: '/student/flashcards', label: 'Flash Card', icon: SquareStack },
-      { to: '/student/ncert-toolbox', label: 'NCERT Toolbox', icon: BookOpen }
+      { to: '/student/flashcards', label: 'Flash Cards', icon: SquareStack },
+      { to: '/student/ncert-toolbox', label: 'NCERT Toolbox', icon: BookOpen },
+      { to: '/student/dpps', label: 'DPPs', icon: Target },
+      { to: '/student/chapterwise-pyqs', label: 'Chapterwise PYQs', icon: Layers },
     ]
+  },
+  {
+    title: 'POMODORO',
+    icon: Clock,
+    isDirect: true,
+    items: [
+      { to: '/student/focus', label: 'Pomodoro', icon: Clock, badge: 'LATEST' },
+    ],
   },
   {
     title: 'STATS',
@@ -144,6 +228,8 @@ const navSections = [
     items: [
       { to: '/student/profile', label: 'My Profile', icon: User },
       { to: '/student/orders', label: 'My Orders', icon: ShoppingBag },
+      { to: '/student/my-subscription', label: 'My Subscription', icon: Repeat },
+      { to: '/verify-certificate', label: 'Verify Certificate', icon: Shield, badge: 'PUBLIC' },
     ]
   },
   {
@@ -157,6 +243,111 @@ const navSections = [
     ]
   }
 ];
+
+class StudentPageErrorBoundary extends Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('Student page render failed', error, info);
+  }
+
+  render() {
+    if (!this.state.hasError) return this.props.children;
+
+    return (
+      <div className="mx-auto mt-10 max-w-xl rounded-3xl border border-rose-100 bg-white p-8 text-center shadow-sm">
+        <div className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-rose-50 text-rose-600">
+          <XCircle size={22} />
+        </div>
+        <h2 className="mt-4 font-display text-xl font-black text-slate-800">This page could not open</h2>
+        <p className="mt-2 text-sm leading-6 text-slate-500">Your login is still active. Reload the page, or return to the dashboard.</p>
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          <button type="button" onClick={() => window.location.reload()} className="rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-black text-white hover:bg-brand-700">
+            Reload page
+          </button>
+          <Link to="/student/dashboard" className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-black text-slate-600 hover:bg-slate-50">
+            Go to dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+}
+
+const formatPomodoroClock = (seconds) => {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  return `${String(Math.floor(safe / 60)).padStart(2, '0')}:${String(safe % 60).padStart(2, '0')}`;
+};
+
+function ActivePomodoroStatus({ session, remainingSeconds, compact = false, busy, onPause, onResume }) {
+  const isFocus = session.sessionType === 'FOCUS';
+  const isPaused = session.status === 'PAUSED';
+  const cycleLength = session.cycleLength || 4;
+
+  if (compact) {
+    return (
+      <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-indigo-200 bg-gradient-to-r from-indigo-50 to-violet-50 px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-indigo-900 dark:from-indigo-950/70 dark:to-violet-950/70">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="relative grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white">
+            <Timer size={18} />
+            {!isPaused && <span className="absolute -right-1 -top-1 h-3 w-3 animate-pulse rounded-full border-2 border-white bg-emerald-400" />}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2"><span className="text-xs font-black uppercase tracking-wider text-indigo-700 dark:text-indigo-300">Pomodoro {isPaused ? 'paused' : 'running'}</span><span className="font-display text-lg font-black tabular-nums text-slate-900 dark:text-white">{formatPomodoroClock(remainingSeconds)}</span></div>
+            <p className="truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{isFocus ? `${session.subjectName} · ${session.chapterName}` : `${session.sessionType === 'LONG_BREAK' ? 'Long' : 'Short'} break`}</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" disabled={busy} onClick={isPaused ? onResume : onPause} className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-white px-4 text-xs font-black text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 sm:flex-none dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300">
+            {isPaused ? <Play size={14} /> : <Pause size={14} />} {isPaused ? 'Resume' : 'Pause'}
+          </button>
+          <Link to="/student/focus" className="inline-flex min-h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 text-xs font-black text-white hover:bg-indigo-700 sm:flex-none">Open timer <ArrowRight size={14} /></Link>
+        </div>
+      </div>
+    );
+  }
+
+  const total = Math.max(1, Number(session.plannedDurationSeconds || 1));
+  const progress = Math.min(100, Math.max(0, ((total - remainingSeconds) / total) * 100));
+  return (
+    <section className="mb-6 overflow-hidden rounded-3xl border border-indigo-200 bg-white shadow-lg shadow-indigo-100/60 dark:border-indigo-900 dark:bg-slate-900 dark:shadow-none" aria-label="Active Pomodoro timer">
+      <div className="h-1.5 bg-gradient-to-r from-indigo-500 via-brand-500 to-violet-500" />
+      <div className="grid gap-5 p-5 sm:p-6 lg:grid-cols-[1fr_auto] lg:items-center">
+        <div className="flex min-w-0 items-start gap-4">
+          <span className="relative grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-indigo-600 text-white shadow-lg shadow-indigo-200 dark:shadow-none">
+            <Timer size={25} />
+            {!isPaused && <span className="absolute -right-1 -top-1 h-4 w-4 animate-pulse rounded-full border-[3px] border-white bg-emerald-400" />}
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className={`rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-wider ${isPaused ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'}`}>{isPaused ? 'Paused' : 'Running now'}</span>
+              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Pomodoro {session.pomodoroNumber} / {cycleLength}</span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-end gap-x-4 gap-y-1">
+              <span className="font-display text-4xl font-black tabular-nums tracking-[-0.05em] text-slate-950 dark:text-white">{formatPomodoroClock(remainingSeconds)}</span>
+              <span className="pb-1 text-sm font-black text-slate-700 dark:text-slate-200">{isFocus ? session.subjectName : session.sessionType === 'LONG_BREAK' ? 'Long break' : 'Short break'}</span>
+            </div>
+            <p className="mt-1 truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{isFocus ? session.chapterName : 'Your break timer is still active.'}</p>
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <button type="button" disabled={busy} onClick={isPaused ? onResume : onPause} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-indigo-200 px-5 text-xs font-black text-indigo-700 hover:bg-indigo-50 disabled:opacity-60 dark:border-indigo-800 dark:text-indigo-300 dark:hover:bg-indigo-950">
+            {isPaused ? <Play size={15} /> : <Pause size={15} />} {isPaused ? 'Resume timer' : 'Pause timer'}
+          </button>
+          <Link to="/student/focus" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-xs font-black text-white hover:bg-indigo-700">View Pomodoro <ArrowRight size={15} /></Link>
+        </div>
+      </div>
+      <div className="h-1.5 bg-slate-100 dark:bg-slate-800"><div className="h-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-700" style={{ width: `${progress}%` }} /></div>
+    </section>
+  );
+}
 
 export default function StudentLayout() {
   const { user, logout, setUser } = useAuth();
@@ -180,63 +371,175 @@ export default function StudentLayout() {
   const [verifyCode, setVerifyCode] = useState('');
   const [verifyStep, setVerifyStep] = useState(1);
   const [verifyBusy, setVerifyBusy] = useState(false);
+  const [profilePromptOpen, setProfilePromptOpen] = useState(false);
+  const [acquisitionPromptOpen, setAcquisitionPromptOpen] = useState(false);
+  const [acquisitionResolved, setAcquisitionResolved] = useState(false);
+  const [acquisitionOptions, setAcquisitionOptions] = useState([]);
+  const [activePomodoro, setActivePomodoro] = useState(null);
+  const [pomodoroNow, setPomodoroNow] = useState(Date.now());
+  const [pomodoroClockOffset, setPomodoroClockOffset] = useState(0);
+  const [pomodoroBusy, setPomodoroBusy] = useState(false);
+  const [logoutGuardOpen, setLogoutGuardOpen] = useState(false);
 
-  const INDIAN_STATES = [
-    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
-    "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jharkhand", "Karnataka",
-    "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur", "Meghalaya", "Mizoram",
-    "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu",
-    "Telangana", "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal",
-    "Andaman and Nicobar Islands", "Chandigarh", "Dadra and Nagar Haveli and Daman and Diu",
-    "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry"
-  ];
+  const isProfileIncomplete = user && !isLearningProfileComplete(user);
+  const needsWhatsappVerification = Boolean(user?.role === 'student' && (!user?.phone || !user?.isWhatsappVerified));
+  // Verification is a prerequisite, not a dismissible reminder. Derive it from
+  // account data so navigation, reloads and checkout events cannot skip it.
+  const whatsappPromptOpen = needsWhatsappVerification && acquisitionResolved && !acquisitionPromptOpen;
 
-  const isProfileIncomplete = user && user.role === 'student' && (
-    !user.grade || !user.stream || !user.board || !user.exams || !user.language || !user.state || !user.city || !user.category
-  );
-
-  const [profileForm, setProfileForm] = useState({
-    grade: '',
-    stream: '',
-    board: '',
-    exams: '',
-    language: '',
-    state: '',
-    city: '',
-    category: '',
-  });
-
-  const [categories, setCategories] = useState([]);
-
-  useEffect(() => {
-    api.get('/categories')
-      .then((res) => {
-        setCategories(Array.isArray(res.data) ? res.data : []);
-      })
-      .catch((err) => {
-        console.error('Failed to load categories', err);
-      });
+  const applyPomodoroPayload = useCallback((payload) => {
+    if (payload?.serverNow) {
+      const serverTime = new Date(payload.serverNow).getTime();
+      if (Number.isFinite(serverTime)) setPomodoroClockOffset(serverTime - Date.now());
+    }
+    setActivePomodoro(payload?.session?.activeLock ? payload.session : null);
+    setPomodoroNow(Date.now());
   }, []);
 
-  const [profileSaving, setProfileSaving] = useState(false);
+  const refreshActivePomodoro = useCallback(async ({ quiet = true } = {}) => {
+    if (!user?._id || user.role !== 'student') {
+      setActivePomodoro(null);
+      return null;
+    }
+    try {
+      const { data } = await api.get('/pomodoro/sessions/active');
+      applyPomodoroPayload(data);
+      return data.session || null;
+    } catch (error) {
+      if (!quiet) toast.error(error.message || 'Could not sync the running Pomodoro');
+      return null;
+    }
+  }, [applyPomodoroPayload, user?._id, user?.role]);
 
   useEffect(() => {
-    if (user) {
-      setProfileForm({
-        grade: user.grade || '',
-        stream: user.stream || '',
-        board: user.board || '',
-        exams: user.exams || '',
-        language: user.language || '',
-        state: user.state || '',
-        city: user.city || '',
-        category: user.category || '',
-      });
-      if (user.phone) {
-        setVerifyPhone(user.phone);
-      }
+    refreshActivePomodoro();
+    const onStateChanged = (event) => applyPomodoroPayload(event.detail || {});
+    const onFocus = () => refreshActivePomodoro();
+    window.addEventListener('pomodoro:state-changed', onStateChanged);
+    window.addEventListener('focus', onFocus);
+    const poller = window.setInterval(() => refreshActivePomodoro(), 30_000);
+    return () => {
+      window.removeEventListener('pomodoro:state-changed', onStateChanged);
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(poller);
+    };
+  }, [applyPomodoroPayload, refreshActivePomodoro]);
+
+  useEffect(() => {
+    if (!activePomodoro?.activeLock || activePomodoro.status !== 'ACTIVE') return undefined;
+    const ticker = window.setInterval(() => setPomodoroNow(Date.now()), 1000);
+    return () => window.clearInterval(ticker);
+  }, [activePomodoro?._id, activePomodoro?.status, activePomodoro?.activeLock]);
+
+  const activePomodoroRemaining = activePomodoro?.status === 'PAUSED'
+    ? Math.max(0, Number(activePomodoro.remainingSeconds || 0))
+    : activePomodoro?.endsAt
+      ? Math.max(0, Math.ceil((new Date(activePomodoro.endsAt).getTime() - (pomodoroNow + pomodoroClockOffset)) / 1000))
+      : 0;
+
+  useEffect(() => {
+    if (activePomodoro?.status === 'ACTIVE' && activePomodoroRemaining === 0) {
+      refreshActivePomodoro();
     }
+  }, [activePomodoro?.status, activePomodoroRemaining, refreshActivePomodoro]);
+
+  useEffect(() => {
+    if (activePomodoro?.status !== 'ACTIVE') return undefined;
+    const warnBeforeLeaving = (event) => {
+      event.preventDefault();
+      event.returnValue = '';
+      return '';
+    };
+    window.addEventListener('beforeunload', warnBeforeLeaving);
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving);
+  }, [activePomodoro?.status]);
+
+  const changePomodoroState = useCallback(async (action) => {
+    if (!activePomodoro?._id || pomodoroBusy) return null;
+    setPomodoroBusy(true);
+    try {
+      const { data } = await api.put(`/pomodoro/sessions/${activePomodoro._id}/${action}`);
+      applyPomodoroPayload(data);
+      window.dispatchEvent(new CustomEvent('pomodoro:state-changed', { detail: data }));
+      return data.session;
+    } catch (error) {
+      toast.error(error.message || `Could not ${action} the Pomodoro`);
+      return null;
+    } finally {
+      setPomodoroBusy(false);
+    }
+  }, [activePomodoro?._id, applyPomodoroPayload, pomodoroBusy]);
+
+  useEffect(() => {
+    if (user?.phone) setVerifyPhone(user.phone);
   }, [user]);
+
+  useEffect(() => {
+    if (!user?._id || user.role !== 'student') {
+      setAcquisitionPromptOpen(false);
+      setAcquisitionResolved(true);
+      return undefined;
+    }
+
+    let cancelled = false;
+    setAcquisitionResolved(false);
+    api.get('/auth/acquisition-source')
+      .then(({ data }) => {
+        if (cancelled) return;
+        setAcquisitionOptions(Array.isArray(data.options) ? data.options : []);
+        setAcquisitionPromptOpen(!data.completed);
+        setAcquisitionResolved(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setAcquisitionPromptOpen(false);
+        setAcquisitionResolved(true);
+      });
+    return () => { cancelled = true; };
+  }, [user?._id, user?.acquisitionSourceSubmittedAt]);
+
+  // Learning details are mandatory after the acquisition and WhatsApp steps.
+  // Open this promptly on every incomplete account and keep Logout as the only
+  // way out until either Academic or Skill details are saved.
+  useEffect(() => {
+    if (!isProfileIncomplete || !acquisitionResolved || acquisitionPromptOpen || needsWhatsappVerification || whatsappPromptOpen) {
+      setProfilePromptOpen(false);
+      return undefined;
+    }
+    const delay = 350;
+    const timer = window.setTimeout(() => {
+      toast('Complete your profile to unlock payments and personalized learning.', {
+        icon: '👤',
+        duration: 6000,
+        id: 'complete-profile-reminder',
+      });
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification('Complete your Ace2Examz profile', {
+          body: 'Add your learning details to unlock payments and personalized recommendations.',
+          icon: '/logo-dark.png',
+          tag: 'complete-profile-reminder',
+        });
+      }
+      setProfilePromptOpen(true);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [user?._id, isProfileIncomplete, acquisitionResolved, acquisitionPromptOpen, needsWhatsappVerification, whatsappPromptOpen]);
+
+  // Checkout APIs emit this event when a prerequisite is missing. Opening the
+  // correct form here gives one consistent experience across every product.
+  useEffect(() => {
+    const handleOnboardingRequired = (event) => {
+      if (event.detail?.code === 'PROFILE_INCOMPLETE') {
+        setProfilePromptOpen(!needsWhatsappVerification);
+      }
+      if (event.detail?.code === 'WHATSAPP_VERIFICATION_REQUIRED') {
+        setProfilePromptOpen(false);
+        setUser?.((current) => current ? { ...current, isWhatsappVerified: false } : current);
+      }
+    };
+    window.addEventListener('student:onboarding-required', handleOnboardingRequired);
+    return () => window.removeEventListener('student:onboarding-required', handleOnboardingRequired);
+  }, [needsWhatsappVerification, setUser]);
 
   useEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
@@ -254,26 +557,6 @@ export default function StudentLayout() {
     };
   }, []);
 
-  const handleProfileSubmit = async (e) => {
-    e.preventDefault();
-    if (!profileForm.grade || !profileForm.stream || !profileForm.board || !profileForm.exams || !profileForm.language || !profileForm.state || !profileForm.city || !profileForm.category) {
-      toast.error('All profile fields are mandatory');
-      return;
-    }
-    setProfileSaving(true);
-    try {
-      const { data } = await api.put('/auth/me', profileForm);
-      toast.success('Profile details updated successfully! Welcome to Ace2Examz.');
-      if (setUser) {
-        setUser(data);
-      }
-    } catch (err) {
-      toast.error(err.response?.data?.message || err.message || 'Failed to update profile');
-    } finally {
-      setProfileSaving(false);
-    }
-  };
-
   useEffect(() => {
     api.get('/enroll/me')
       .then(res => {
@@ -283,7 +566,9 @@ export default function StudentLayout() {
           enrollment.paymentStatus === 'paid' &&
           (!enrollment.validUntil || new Date(enrollment.validUntil) >= now)
         ));
-        const standardEnrolls = activeEnrolls.filter((enrollment) => !enrollment.course?.isPowerCourse);
+        const standardEnrolls = activeEnrolls.filter((enrollment) => (
+          !enrollment.course?.isPowerCourse && !enrollment.course?.isVodCourse
+        ));
         setHasPaidStandardCourse(standardEnrolls.length > 0);
 
         if (standardEnrolls.length === 0) {
@@ -331,9 +616,6 @@ export default function StudentLayout() {
       .catch(() => {});
   }, []);
 
-
-
-
   // Sync user profile data on load to ensure streak & coins are up to date
   useEffect(() => {
     api.get('/auth/me')
@@ -357,10 +639,19 @@ export default function StudentLayout() {
 
     const resetTimer = () => {
       if (timeoutId) clearTimeout(timeoutId);
-      timeoutId = setTimeout(() => {
-        logout();
+      timeoutId = setTimeout(async () => {
+        let pausedForLogout = false;
+        if (activePomodoro?.status === 'ACTIVE') {
+          try {
+            await api.put(`/pomodoro/sessions/${activePomodoro._id}/pause`);
+            pausedForLogout = true;
+          } catch {
+            // If the network is unavailable the timestamp timer safely continues.
+          }
+        }
+        await logout();
         navigate('/');
-        toast.error(`You have been logged out due to inactivity for ${timeoutMins} minutes.`, {
+        toast.error(`${pausedForLogout ? 'Your Pomodoro was paused. ' : ''}You have been logged out due to inactivity for ${timeoutMins} minutes.`, {
           duration: 6000,
           id: 'inactivity-logout-toast'
         });
@@ -385,7 +676,7 @@ export default function StudentLayout() {
         window.removeEventListener(event, resetTimer);
       });
     };
-  }, [user, navigate, logout]);
+  }, [user, navigate, logout, activePomodoro?._id, activePomodoro?.status]);
 
   // Open the group containing the active item automatically
   useEffect(() => {
@@ -402,7 +693,7 @@ export default function StudentLayout() {
   }, [location.pathname]);
 
   // If student role and phone is empty or not verified
-  if (user && user.role === 'student' && (!user.phone || !user.isWhatsappVerified)) {
+  if (false && user && user.role === 'student' && (!user.phone || !user.isWhatsappVerified)) {
     const handleSendOtp = async (e) => {
       e.preventDefault();
       const trimmedPhone = verifyPhone.trim();
@@ -562,6 +853,7 @@ export default function StudentLayout() {
             <div className="border-t border-slate-100 pt-6">
               <button
                 type="button"
+                data-tour-id={`nav-group-${section.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
                 onClick={handleLogout}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-650 hover:text-slate-800 text-xs font-bold transition"
               >
@@ -583,9 +875,30 @@ export default function StudentLayout() {
     });
   };
 
-  const handleLogout = () => {
-    logout();
+  const completeLogout = async () => {
+    await logout();
     navigate('/');
+  };
+
+  const handleLogout = () => {
+    if (activePomodoro?.status === 'ACTIVE') {
+      setMobileOpen(false);
+      setLogoutGuardOpen(true);
+      return;
+    }
+    completeLogout();
+  };
+
+  const pauseAndLogout = async () => {
+    const paused = await changePomodoroState('pause');
+    if (!paused) return;
+    setLogoutGuardOpen(false);
+    await completeLogout();
+  };
+
+  const continueAndLogout = async () => {
+    setLogoutGuardOpen(false);
+    await completeLogout();
   };
 
   const dismissReferCard = () => {
@@ -842,19 +1155,18 @@ export default function StudentLayout() {
           <WhatsAppIcon size={14} className="text-emerald-500 animate-pulse" />
           <span>WhatsApp Channel</span>
         </a>
-        <a
-          href={activeYoutubeChannelUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={() => setMobileOpen(false)}
-          className="mt-2 flex items-center justify-center gap-2 py-2.5 px-3 rounded-xl text-xs font-bold text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 hover:text-rose-200 border border-rose-950/30 transition duration-200"
-          aria-label="YT Channel"
-          title="YT Channel"
-        >
-          <Youtube size={14} className="text-rose-400" />
-          <span>YT Channel</span>
-        </a>
-        <div className="mt-2 grid grid-cols-2 gap-2">
+        <div className="mt-2 grid grid-cols-3 gap-2">
+          <a
+            href={activeYoutubeChannelUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => setMobileOpen(false)}
+            className="flex items-center justify-center py-2 rounded-xl border border-slate-800/60 bg-slate-900/70 hover:border-rose-500/30 hover:bg-rose-500/10 transition"
+            aria-label="YouTube"
+            title="YouTube"
+          >
+            <Youtube size={15} className="text-rose-400" />
+          </a>
           {SOCIAL_CHANNEL_LINKS.map(({ I, href, label, color }) => (
             <a
               key={label}
@@ -874,7 +1186,7 @@ export default function StudentLayout() {
 
       {/* User Footer Profile */}
       <div className="p-4 border-t border-slate-800/80 bg-slate-950/40">
-        <div className="flex items-center gap-3 mb-3 p-2 rounded-xl hover:bg-slate-800/40 transition">
+        <div data-tour-id="profile-summary" className="flex items-center gap-3 mb-3 p-2 rounded-xl hover:bg-slate-800/40 transition">
           <div className="relative shrink-0">
             {user?.avatar ? (
               <img
@@ -890,8 +1202,7 @@ export default function StudentLayout() {
             <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-emerald-500 border-2 border-slate-900 rounded-full" />
           </div>
           <div className="min-w-0 flex-1">
-            <h4 className="text-xs font-bold text-white truncate">{user?.name || 'Student'}</h4>
-            <span className="text-[9px] text-slate-500 font-mono tracking-wider truncate block">{user?.studentId}</span>
+            <h4 className="flex items-center gap-1.5 text-xs font-bold text-white"><span className="truncate">{user?.name || 'Student'}</span>{user?.verifiedStudent && <VerifiedStudentBadge size={15} />}</h4>
           </div>
         </div>
 
@@ -900,7 +1211,7 @@ export default function StudentLayout() {
           className="w-full flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition duration-200 border border-slate-800"
         >
           <LogOut size={13} />
-          <span>Logout Workspace</span>
+          <span>Logout</span>
         </button>
       </div>
     </div>
@@ -926,6 +1237,14 @@ export default function StudentLayout() {
           <Link to="/student/wallet" className="flex items-center gap-1 bg-yellow-50 text-yellow-700 px-2.5 py-1 rounded-lg text-xs font-bold border border-yellow-100/50">
             🪙 {user?.coins || 0}
           </Link>
+          <Link
+            to="/student/focus"
+            className="grid h-9 w-9 place-items-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700 transition hover:bg-indigo-100"
+            title="Open Pomodoro"
+            aria-label="Open Pomodoro focus timer"
+          >
+            <Clock size={17} />
+          </Link>
           <ThemeToggle compact className="sm:hidden" />
           <div className="hidden sm:block">
             <ThemeToggle />
@@ -947,7 +1266,7 @@ export default function StudentLayout() {
 
       {/* Sidebar - Mobile Drawer */}
       {mobileOpen && (
-        <div className="md:hidden fixed inset-0 z-40 flex">
+        <div className="md:hidden fixed inset-0 z-[80] flex">
           {/* Overlay */}
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" onClick={() => setMobileOpen(false)} />
           {/* Sidebar content */}
@@ -968,10 +1287,13 @@ export default function StudentLayout() {
                  const pageNameMap = {
                   dashboard: 'Dashboard', courses: 'My Courses', practice: 'Practice Tests',
                   library: 'Library', doubts: 'Ask Doubts', streak: 'Streak', wallet: 'Coins Wallet',
-                  refer: 'Refer & Earn', profile: 'My Profile', orders: 'My Orders',
+                  refer: 'Refer & Earn', profile: 'My Profile', orders: 'My Orders', 'ace-store': 'Ace E- Store',
                   feed: 'Feed', contact: 'Contact Us', 'privacy-policy': 'Privacy Policy',
                   'ask-prepiify': 'Ask Prepiify', learn: 'Course Player', 'live-classes': 'Live Classes', 'yt-lectures': 'YT Lectures',
                   mentorship: '1:1 Session',
+                  temperature: 'Celsius to Fahrenheit', 'mole-calculators': 'Mole Calculators',
+                  dictionary: 'Chemistry Dictionary', 'periodic-table': 'Periodic Table', 'periodic-trends': 'Periodic Trends', ions: 'Common Ions',
+                  'chem-labs': 'Chem Labs', 'vedic-maths': 'Vedic Maths', 'ai-classroom': 'Ace AI Classroom',
                   'my-mistakes': 'My Mistakes', 'revision-queue': 'Revision Queue',
                   'saved-questions': 'Saved Questions', 'reported-questions': 'Reported Questions'
                 };
@@ -988,6 +1310,16 @@ export default function StudentLayout() {
                 ✨ {highestPlan.toLowerCase().includes('plan') ? highestPlan : `${highestPlan} Plan`}
               </span>
             )}
+
+            <Link
+              to="/student/focus"
+              className="relative grid h-9 w-9 place-items-center rounded-xl border border-indigo-100 bg-indigo-50 text-indigo-700 shadow-sm transition hover:-translate-y-0.5 hover:bg-indigo-100"
+              title="Open Pomodoro"
+              aria-label="Open Pomodoro focus timer"
+            >
+              <Clock size={17} />
+              <span className="absolute -right-1 -top-1 rounded bg-indigo-600 px-1 text-[7px] font-black leading-3 text-white">FOCUS</span>
+            </Link>
 
             <ThemeToggle />
 
@@ -1020,6 +1352,16 @@ export default function StudentLayout() {
               <span>WhatsApp Channel</span>
             </a>
 
+            <Link
+              to="/student/ace-store"
+              className="relative grid h-9 w-9 place-items-center rounded-xl border border-violet-100 bg-violet-50 text-violet-700 shadow-sm transition hover:-translate-y-0.5 hover:border-violet-200 hover:bg-violet-100"
+              title="Open Ace E-Store"
+              aria-label="Open Ace E-Store"
+            >
+              <Store size={17} />
+              <span className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full border-2 border-white bg-emerald-500" />
+            </Link>
+
             <NotificationBell />
 
             <span className="h-6 w-px bg-slate-200" />
@@ -1041,16 +1383,83 @@ export default function StudentLayout() {
           </div>
         </header>
 
-        <main ref={mainRef} className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 md:p-8 flex flex-col justify-between">
-          <div className="max-w-5xl mx-auto w-full flex-1">
-            <Outlet />
+        <main ref={mainRef} data-tour-id="page-content" className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 md:p-8 flex flex-col justify-between">
+          <div className={`${location.pathname.startsWith('/student/ace-skills/ai-classroom') ? 'max-w-none' : 'max-w-5xl mx-auto'} w-full flex-1`}>
+            {activePomodoro?.activeLock && location.pathname !== '/student/focus' && (
+              <ActivePomodoroStatus
+                session={activePomodoro}
+                remainingSeconds={activePomodoroRemaining}
+                compact={location.pathname !== '/student/dashboard'}
+                busy={pomodoroBusy}
+                onPause={() => changePomodoroState('pause')}
+                onResume={() => changePomodoroState('resume')}
+              />
+            )}
+            <StudentPageErrorBoundary key={location.pathname}>
+              <Outlet />
+            </StudentPageErrorBoundary>
           </div>
-          <footer className="mt-8 pt-4 border-t border-slate-100 text-center text-xs text-slate-400 max-w-5xl mx-auto w-full">
-            © {new Date().getFullYear()} Ace2Examz. All rights reserved.
-          </footer>
+          {!location.pathname.startsWith('/student/ace-skills/ai-classroom') && (
+            <footer className="mt-8 pt-4 border-t border-slate-100 text-center text-xs text-slate-400 max-w-5xl mx-auto w-full">
+              © {new Date().getFullYear()} Ace2Examz. All rights reserved.
+            </footer>
+          )}
         </main>
       </div>
-      {isProfileIncomplete && (
+      {acquisitionPromptOpen && (
+        <AcquisitionSourceModal
+          options={acquisitionOptions}
+          onSaved={(nextUser) => {
+            setUser?.(nextUser);
+            setAcquisitionPromptOpen(false);
+            setAcquisitionResolved(true);
+          }}
+        />
+      )}
+      {!acquisitionPromptOpen && !needsWhatsappVerification && profilePromptOpen && isProfileIncomplete && (
+        <ProfileOnboardingModal
+          user={user}
+          onSaved={(nextUser) => {
+            setUser?.(nextUser);
+            setProfilePromptOpen(false);
+          }}
+          onLogout={handleLogout}
+        />
+      )}
+      {!acquisitionPromptOpen && whatsappPromptOpen && needsWhatsappVerification && (
+        <WhatsappVerificationModal
+          user={user}
+          onVerified={(nextUser) => {
+            setUser?.(nextUser);
+            if (!isLearningProfileComplete(nextUser)) {
+              setProfilePromptOpen(true);
+            }
+          }}
+        />
+      )}
+      <StudentProductTour enabled={!acquisitionPromptOpen && !profilePromptOpen && !whatsappPromptOpen && !logoutGuardOpen} />
+      {logoutGuardOpen && activePomodoro?.status === 'ACTIVE' && (
+        <div className="fixed inset-0 z-[220] grid place-items-center bg-slate-950/70 p-4 backdrop-blur-sm" role="alertdialog" aria-modal="true" aria-labelledby="pomodoro-logout-title">
+          <div className="w-full max-w-lg overflow-hidden rounded-3xl bg-white shadow-2xl dark:bg-slate-900">
+            <div className="bg-gradient-to-br from-indigo-600 to-violet-600 px-6 py-7 text-white">
+              <div className="flex items-start gap-4">
+                <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15"><Timer size={24} /></span>
+                <div><p className="text-[10px] font-black uppercase tracking-[0.2em] text-indigo-100">Pomodoro running</p><h2 id="pomodoro-logout-title" className="mt-1 font-display text-xl font-black">What should happen to your timer?</h2><p className="mt-2 text-sm leading-6 text-indigo-100/80">{activePomodoro.subjectName}{activePomodoro.chapterName ? ` · ${activePomodoro.chapterName}` : ''} — {formatPomodoroClock(activePomodoroRemaining)} remaining.</p></div>
+              </div>
+            </div>
+            <div className="space-y-3 p-6">
+              <button type="button" disabled={pomodoroBusy} onClick={pauseAndLogout} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 text-left transition hover:bg-amber-100 disabled:opacity-60 dark:border-amber-900 dark:bg-amber-950/60">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500 text-white"><Pause size={17} /></span><span><span className="block text-sm font-black text-slate-900 dark:text-white">Pause & Logout</span><span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">Save the exact remaining time, then logout safely.</span></span>
+              </button>
+              <button type="button" disabled={pomodoroBusy} onClick={continueAndLogout} className="flex min-h-14 w-full items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 text-left transition hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-900 dark:bg-emerald-950/60">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-emerald-600 text-white"><Play size={17} /></span><span><span className="block text-sm font-black text-slate-900 dark:text-white">Continue & Logout</span><span className="mt-0.5 block text-xs text-slate-500 dark:text-slate-400">The timer keeps running on the server and can be recovered later.</span></span>
+              </button>
+              <button type="button" disabled={pomodoroBusy} onClick={() => setLogoutGuardOpen(false)} className="min-h-11 w-full rounded-2xl text-sm font-black text-slate-500 hover:bg-slate-50 disabled:opacity-60 dark:hover:bg-slate-800">Stay logged in</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {false && isProfileIncomplete && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-4 overflow-y-auto">
           <div className="max-w-xl w-full bg-white rounded-3xl border border-slate-100 shadow-2xl overflow-hidden my-8">
             <div className="h-2 w-full bg-gradient-to-r from-brand-500 via-indigo-500 to-purple-500" />

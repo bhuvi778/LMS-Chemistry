@@ -114,7 +114,7 @@ export const getRecordingStatus = asyncHandler(async (req, res) => {
     if (allowedStudentIds.length > 0) {
       if (!allowedStudentIds.includes(req.user._id.toString())) {
         res.status(403);
-        throw new Error('This 1:1 session is assigned to another student');
+        throw new Error('This 1:1 Mentorship session is assigned to another student');
       }
     } else {
       const courseIds = [];

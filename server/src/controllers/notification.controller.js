@@ -2,8 +2,8 @@ import asyncHandler from 'express-async-handler';
 import Notification from '../models/Notification.js';
 import NotificationCampaign from '../models/NotificationCampaign.js';
 import User from '../models/User.js';
-import Enrollment from '../models/Enrollment.js';
-import { sendPushToMany } from '../services/firebase.js';
+import { isFcmConfigured, sendPushToMany } from '../services/firebase.js';
+import { NOTIFICATION_AUDIENCES, resolveNotificationRecipients } from '../services/notificationAudience.service.js';
 
 export const myNotifications = asyncHandler(async (req, res) => {
   const list = await Notification.find({ user: req.user._id })
@@ -46,6 +46,10 @@ export const removeFcmToken = asyncHandler(async (req, res) => {
   res.json({ ok: true });
 });
 
+export const getFcmStatus = asyncHandler(async (_req, res) => {
+  res.json({ configured: isFcmConfigured() });
+});
+
 /** Helper: bulk-create notifications + send FCM push */
 export const notifyMany = async (userIds, payload) => {
   if (!userIds?.length) return 0;
@@ -79,6 +83,7 @@ export const broadcastNotification = asyncHandler(async (req, res) => {
     target,
     targetUserIds,
     targetCourseId,
+    targetAudience,
     showBuyButton,
     buyCourseId,
     showCallButton,
@@ -92,6 +97,10 @@ export const broadcastNotification = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Title and message are required');
   }
+  if (target === 'audience' && !NOTIFICATION_AUDIENCES.includes(targetAudience)) {
+    res.status(400);
+    throw new Error('Choose a valid programme audience');
+  }
 
   // Create Campaign first
   const campaign = await NotificationCampaign.create({
@@ -102,6 +111,7 @@ export const broadcastNotification = asyncHandler(async (req, res) => {
     target,
     targetUserIds: target === 'specific' ? targetUserIds : [],
     targetCourseId: target === 'course' ? targetCourseId : null,
+    targetAudience: target === 'audience' ? targetAudience : '',
     showBuyButton: !!showBuyButton,
     buyCourseId: showBuyButton ? buyCourseId : null,
     showCallButton: !!showCallButton,
@@ -114,16 +124,7 @@ export const broadcastNotification = asyncHandler(async (req, res) => {
 
   let count = 0;
   if (!sendLater) {
-    let userIds = [];
-    if (target === 'all') {
-      const students = await User.find({ role: 'student' }).select('_id');
-      userIds = students.map((s) => s._id);
-    } else if (target === 'specific' && Array.isArray(targetUserIds)) {
-      userIds = targetUserIds;
-    } else if (target === 'course' && targetCourseId) {
-      const enrolls = await Enrollment.find({ course: targetCourseId, paymentStatus: 'paid' }).select('student');
-      userIds = enrolls.map((e) => e.student).filter(Boolean);
-    }
+    const userIds = await resolveNotificationRecipients({ target, targetUserIds, targetCourseId, targetAudience });
 
     if (userIds.length === 0) {
       // Clean up campaign since no recipients
@@ -150,7 +151,7 @@ export const broadcastNotification = asyncHandler(async (req, res) => {
     await campaign.save();
   }
 
-  res.json({ success: true, count, campaign });
+  res.json({ success: true, count, campaign, pushConfigured: isFcmConfigured() });
 });
 
 export const getCampaigns = asyncHandler(async (req, res) => {
@@ -187,16 +188,12 @@ export const resendCampaign = asyncHandler(async (req, res) => {
     throw new Error('Campaign not found');
   }
 
-  let userIds = [];
-  if (original.target === 'all') {
-    const students = await User.find({ role: 'student' }).select('_id');
-    userIds = students.map((s) => s._id);
-  } else if (original.target === 'specific' && Array.isArray(original.targetUserIds)) {
-    userIds = original.targetUserIds;
-  } else if (original.target === 'course' && original.targetCourseId) {
-    const enrolls = await Enrollment.find({ course: original.targetCourseId, paymentStatus: 'paid' }).select('student');
-    userIds = enrolls.map((e) => e.student).filter(Boolean);
-  }
+  const userIds = await resolveNotificationRecipients({
+    target: original.target,
+    targetUserIds: original.targetUserIds,
+    targetCourseId: original.targetCourseId,
+    targetAudience: original.targetAudience,
+  });
 
   if (userIds.length === 0) {
     res.status(400);
@@ -211,6 +208,7 @@ export const resendCampaign = asyncHandler(async (req, res) => {
     target: original.target,
     targetUserIds: original.targetUserIds,
     targetCourseId: original.targetCourseId,
+    targetAudience: original.targetAudience || '',
     showBuyButton: original.showBuyButton,
     buyCourseId: original.buyCourseId,
     showCallButton: original.showCallButton,
@@ -238,7 +236,7 @@ export const resendCampaign = asyncHandler(async (req, res) => {
   newCampaign.deliveryCount = count;
   await newCampaign.save();
 
-  res.json({ success: true, count, campaign: newCampaign });
+  res.json({ success: true, count, campaign: newCampaign, pushConfigured: isFcmConfigured() });
 });
 
 export const deleteCampaign = asyncHandler(async (req, res) => {

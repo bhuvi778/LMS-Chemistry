@@ -5,6 +5,7 @@ import User from './models/User.js';
 import Enrollment from './models/Enrollment.js';
 import ChatMessage from './models/ChatMessage.js';
 import MentorshipBooking from './models/MentorshipBooking.js';
+import { registerSupportChatEmitter } from './services/supportChat.service.js';
 
 /**
  * Mesh-style WebRTC signaling.
@@ -30,6 +31,10 @@ export function attachLiveSocket(server) {
   const io = new IOServer(server, {
     cors: { origin: process.env.CLIENT_URL || '*' },
     path: '/socket.io',
+  });
+  registerSupportChatEmitter((studentId, message) => {
+    io.to(`chat:${studentId}`).emit('chat:message', message);
+    io.to('admins').emit('chat:message', message);
   });
 
   // Auth middleware via JWT in handshake auth.token
@@ -80,7 +85,7 @@ export function attachLiveSocket(server) {
           }
           if (allowedStudentIds.length > 0) {
             if (!allowedStudentIds.includes(socket.user._id)) {
-              return ack?.({ error: 'This 1:1 session is assigned to another student' });
+              return ack?.({ error: 'This 1:1 Mentorship session is assigned to another student' });
             }
           } else {
             const courseIds = [];
@@ -94,7 +99,13 @@ export function attachLiveSocket(server) {
               });
             }
             if (courseIds.length > 0) {
-              const enrolled = await Enrollment.exists({ student: socket.user._id, course: { $in: courseIds } });
+              const enrolled = await Enrollment.exists({
+                student: socket.user._id,
+                course: { $in: courseIds },
+                paymentStatus: 'paid',
+                isPaused: { $ne: true },
+                $or: [{ validUntil: null }, { validUntil: { $gte: new Date() } }],
+              });
               if (!enrolled) return ack?.({ error: 'You are not enrolled in this course' });
             }
           }
@@ -197,7 +208,7 @@ export function attachLiveSocket(server) {
           sender: senderId,
           senderName,
           recipient: recipientId,
-          text: text.trim(),
+          text: String(text).trim().slice(0, 2000),
         });
         const targetRoom = `chat:${studentId}`;
         io.to(targetRoom).emit('chat:message', msg);

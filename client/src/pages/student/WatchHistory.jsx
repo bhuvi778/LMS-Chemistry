@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Video, Search, ArrowRight, PlayCircle, Calendar, GraduationCap } from 'lucide-react';
+import { Clock, Video, Search, ArrowRight, PlayCircle, Calendar, GraduationCap, CheckCircle2, RotateCcw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client.js';
 import LogoLoader from '../../components/LogoLoader.jsx';
@@ -140,7 +140,7 @@ export default function WatchHistory() {
 
                   <div className="space-y-1">
                     <h3 className="font-bold text-slate-800 text-sm leading-snug group-hover:text-brand-700 transition">
-                      {item.videoTitle}
+                      {item.videoTitle} {item.completed && <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 align-middle text-[9px] font-black text-emerald-700"><CheckCircle2 size={10} /> Completed</span>}
                     </h3>
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-semibold text-slate-400">
                       <span className="text-slate-500">{item.course?.title || 'Course Details'}</span>
@@ -162,7 +162,7 @@ export default function WatchHistory() {
                     to={`/student/learn/${item.course._id}`}
                     className="inline-flex items-center justify-center gap-1.5 self-start sm:self-center px-4 py-2 bg-white hover:bg-brand-50 text-brand-700 border border-slate-200 hover:border-brand-200 text-xs font-bold rounded-xl transition shadow-inner"
                   >
-                    <PlayCircle size={14} /> Resume Lecture <ArrowRight size={12} />
+                    {item.completed ? <RotateCcw size={14} /> : <PlayCircle size={14} />} {item.completed ? 'Rewatch Lecture' : 'Resume Lecture'} <ArrowRight size={12} />
                   </Link>
                 )}
               </div>

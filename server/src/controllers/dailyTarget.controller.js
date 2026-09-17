@@ -169,6 +169,11 @@ const normalizeCustomQuestions = (questions = []) => questions
   .filter((question) => hasQuestionContent(question.question) && question.options.length >= 2)
   .slice(0, 5);
 
+const normalizePriority = (value) => {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? Math.max(0, Math.trunc(numericValue)) : 0;
+};
+
 const normalizePayload = (body = {}) => {
   const audienceType = body.audience?.type || body.audienceType || 'all';
   const plans = Array.isArray(body.audience?.plans)
@@ -211,10 +216,10 @@ const normalizePayload = (body = {}) => {
       plans: audienceType === 'plans' ? plans : [],
     },
     categories: Array.isArray(body.categories) ? body.categories.filter(Boolean) : [],
-    loopEnabled: body.loopEnabled === true,
+    loopEnabled: autoSchedule ? false : body.loopEnabled === true,
     loopCycleDays: Math.max(1, Number(body.loopCycleDays || 15)),
     loopEndsAt: body.loopEndsAt ? parseIstDateTime(body.loopEndsAt, 'end') : null,
-    priority: Number(body.priority || 0),
+    priority: normalizePriority(body.priority),
     isActive: body.isActive !== false,
   };
 };
@@ -390,6 +395,7 @@ const attachAutomaticSchedule = async (payload) => {
 const hydrateAutomaticScheduleAnchors = async (targets = []) => {
   const automaticTargets = targets.filter((target) => target?.autoSchedule === true);
   if (automaticTargets.length === 0) return targets;
+  if (automaticTargets.every((target) => target.scheduleAnchorDate)) return targets;
 
   const sequenceTargets = await DailyTarget.find({ autoSchedule: true })
     .sort({ dayNumber: 1, createdAt: 1 })
@@ -430,7 +436,9 @@ const getTargetCycleInfo = (target, value = new Date()) => {
     dayDiff(targetStart, targetEnd) + 1 - (endsBeforeNextDailyBoundary ? 1 : 0),
   );
 
-  if (!target.loopEnabled) {
+  const loopActive = target.loopEnabled === true && target.autoSchedule !== true;
+
+  if (!loopActive) {
     return {
       isVisibleToday: targetWindow.startDate <= value && targetWindow.endDate >= value,
       cycleNumber: 1,
@@ -558,6 +566,18 @@ const enrichTargetChapterTopic = (target) => {
   };
 };
 
+const serializeAdminTarget = (target, fallback = {}) => {
+  const obj = target.toObject ? target.toObject() : target;
+  const resolvedChapterTopic = enrichTargetChapterTopic(obj);
+
+  return {
+    ...obj,
+    chapter: resolvedChapterTopic.chapter || fallback.chapter || '',
+    topic: resolvedChapterTopic.topic || fallback.topic || '',
+    priority: normalizePriority(obj.priority),
+  };
+};
+
 const serializeTarget = (target, progressMap = new Map()) => {
   const obj = target.toObject ? target.toObject() : target;
   const cycleInfo = getTargetCycleInfo(obj);
@@ -635,13 +655,36 @@ const isTargetVisibleToStudent = (target, planContext, user) => {
 
 export const adminListDailyTargets = asyncHandler(async (_req, res) => {
   const targets = await DailyTarget.find()
-    // Keep the list response light. Full rich-text questions are fetched only when
-    // an admin opens a target for editing.
-    .populate('test', 'title testType durationMins isFree')
-    .populate('testSeries', 'title isFree price')
-    .sort({ priority: -1, startDate: 1, createdAt: -1 });
+    .sort({ priority: -1, startDate: 1, createdAt: -1 })
+    .lean();
   await hydrateAutomaticScheduleAnchors(targets);
-  res.json(targets);
+
+  // Most targets already carry chapter/topic. Only query linked question
+  // metadata for legacy rows where either value is missing.
+  const missingMetaTargets = targets.filter((target) => !normalizeTextValue(target.chapter) || !normalizeTextValue(target.topic));
+  const testIds = [...new Set(missingMetaTargets.map((target) => target.test).filter(Boolean).map(String))];
+  const testSeriesIds = [...new Set(missingMetaTargets.map((target) => target.testSeries).filter(Boolean).map(String))];
+  const [tests, testSeries] = await Promise.all([
+    testIds.length
+      ? Test.find({ _id: { $in: testIds } }).select('questions.chapter questions.topic').lean()
+      : [],
+    testSeriesIds.length
+      ? TestSeries.find({ _id: { $in: testSeriesIds } })
+        .select('tests')
+        .populate('tests.test', 'questions.chapter questions.topic')
+        .lean()
+      : [],
+  ]);
+  const testMeta = new Map(tests.map((test) => [String(test._id), extractFirstAvailableQuestionMeta(test.questions)]));
+  const testSeriesMeta = new Map(testSeries.map((series) => [
+    String(series._id),
+    extractFirstAvailableQuestionMeta((series.tests || []).flatMap((item) => item?.test?.questions || [])),
+  ]));
+
+  res.json(targets.map((target) => serializeAdminTarget(
+    target,
+    testMeta.get(String(target.test)) || testSeriesMeta.get(String(target.testSeries)) || {},
+  )));
 });
 
 export const adminGetDailyTarget = asyncHandler(async (req, res) => {
@@ -653,7 +696,14 @@ export const adminGetDailyTarget = asyncHandler(async (req, res) => {
     throw new Error('Daily target not found');
   }
   await hydrateAutomaticScheduleAnchors([target]);
-  res.json(target);
+  const obj = target.toObject();
+  const resolvedChapterTopic = enrichTargetChapterTopic(obj);
+  res.json({
+    ...obj,
+    chapter: resolvedChapterTopic.chapter,
+    topic: resolvedChapterTopic.topic,
+    priority: normalizePriority(obj.priority),
+  });
 });
 
 export const adminCreateDailyTarget = asyncHandler(async (req, res) => {

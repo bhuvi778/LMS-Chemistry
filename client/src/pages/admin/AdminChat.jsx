@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import api from '../../api/client.js';
 import { io } from 'socket.io-client';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { Search, Send, User, MessageSquare, Loader2, Sparkles, Trash2 } from 'lucide-react';
+import { Search, Send, User, MessageSquare, Loader2, Trash2, Megaphone, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { playNotificationSound } from '../../utils/audio.js';
 
@@ -15,6 +15,9 @@ export default function AdminChat() {
   const [loadingConv, setLoadingConv] = useState(true);
   const [loadingHistory, setLoadingHistory] = useState(false);
   const [search, setSearch] = useState('');
+  const [broadcastOpen, setBroadcastOpen] = useState(false);
+  const [broadcastText, setBroadcastText] = useState('');
+  const [broadcasting, setBroadcasting] = useState(false);
 
   const socketRef = useRef(null);
   const chatEndRef = useRef(null);
@@ -31,6 +34,24 @@ export default function AdminChat() {
     } catch (err) {
       console.error('Failed to clear chat:', err);
       toast.error('Failed to clear chat history');
+    }
+  };
+
+  const handleBroadcast = async (event) => {
+    event.preventDefault();
+    const message = broadcastText.trim();
+    if (!message) return;
+    setBroadcasting(true);
+    try {
+      const { data } = await api.post('/chats/admin/broadcast', { text: message });
+      toast.success(data.message || 'Broadcast sent');
+      setBroadcastText('');
+      setBroadcastOpen(false);
+      loadConversations(true);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Broadcast could not be sent');
+    } finally {
+      setBroadcasting(false);
     }
   };
 
@@ -180,9 +201,9 @@ export default function AdminChat() {
       {/* Conversations Sidebar (Left Pane) */}
       <div className="w-80 border-r border-slate-100 flex flex-col shrink-0 bg-slate-50/50">
         <div className="p-4 border-b border-slate-100 bg-white space-y-3 shrink-0">
-          <div className="flex justify-between items-center">
+          <div className="flex justify-between items-center gap-2">
             <h2 className="font-bold text-slate-800 text-sm">Active Support Chats</h2>
-            <span className="px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 text-[10px] font-black uppercase">Live</span>
+            <button type="button" onClick={() => setBroadcastOpen(true)} className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-[10px] font-black text-white shadow-sm transition hover:bg-brand-700" title="Send one message to every active student"><Megaphone size={12} /> Message all</button>
           </div>
 
           <div className="relative">
@@ -330,6 +351,24 @@ export default function AdminChat() {
           </div>
         )}
       </div>
+
+      {broadcastOpen && (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget && !broadcasting) setBroadcastOpen(false); }}>
+          <form onSubmit={handleBroadcast} className="w-full max-w-lg overflow-hidden rounded-3xl border border-white/20 bg-white shadow-2xl">
+            <div className="flex items-start justify-between bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-900 p-6 text-white">
+              <div><span className="inline-flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.18em] text-indigo-200"><Megaphone size={14} /> Support broadcast</span><h3 className="mt-2 text-xl font-black">Message all students</h3><p className="mt-1 text-xs font-medium text-slate-300">A separate support message will be added to every active student's chat.</p></div>
+              <button type="button" disabled={broadcasting} onClick={() => setBroadcastOpen(false)} className="rounded-full bg-white/10 p-2 text-white/80 hover:bg-white/20"><X size={17} /></button>
+            </div>
+            <div className="p-6">
+              <div className="mb-4 rounded-2xl border border-indigo-100 bg-indigo-50 px-4 py-3 text-xs font-bold text-indigo-800">Recipients: {conversations.length} active student{conversations.length === 1 ? '' : 's'}</div>
+              <label className="text-[10px] font-black uppercase tracking-wider text-slate-500">Message</label>
+              <textarea autoFocus required maxLength={2000} rows={6} value={broadcastText} onChange={(event) => setBroadcastText(event.target.value)} placeholder="Type the announcement or support update…" className="mt-2 w-full resize-none rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-800 outline-none transition focus:border-brand-400 focus:bg-white" />
+              <div className="mt-2 text-right text-[10px] font-bold text-slate-400">{broadcastText.length}/2000</div>
+              <div className="mt-4 flex gap-3"><button type="button" disabled={broadcasting} onClick={() => setBroadcastOpen(false)} className="flex-1 rounded-xl border border-slate-200 px-4 py-3 text-xs font-black text-slate-600">Cancel</button><button type="submit" disabled={broadcasting || !broadcastText.trim() || conversations.length === 0} className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-brand-600 px-4 py-3 text-xs font-black text-white disabled:opacity-50">{broadcasting ? <Loader2 size={15} className="animate-spin" /> : <Send size={15} />} Send to all</button></div>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }

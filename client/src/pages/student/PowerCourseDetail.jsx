@@ -15,24 +15,16 @@ import {
   Award,
   Video,
   Laptop,
-  BookOpen
+  BookOpen,
+  CircleHelp,
+  ChevronDown
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getRazorpayLogoUrl } from '../../utils/razorpay.js';
+import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { getCheckoutPricing } from '../../utils/pricing.js';
 
 const POWER_BATCH_COIN_MINIMUM = 30;
-
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 export default function PowerCourseDetail() {
   const { courseId } = useParams();
@@ -211,7 +203,7 @@ export default function PowerCourseDetail() {
     }
     setBusy(true);
     try {
-      const scriptLoaded = await loadRazorpayScript();
+      const scriptLoaded = await loadRazorpayCheckout();
       if (!scriptLoaded) {
         toast.error('Failed to load Razorpay SDK');
         setBusy(false);
@@ -299,7 +291,8 @@ export default function PowerCourseDetail() {
     ? Math.min(coinBalance, Math.floor(priceAfterCoupon))
     : 0;
   const displayPrice = Math.max(0, Math.round((priceAfterCoupon - coinDiscount) * 100) / 100);
-  const checkoutTotal = displayPrice;
+  const checkoutPricing = getCheckoutPricing(displayPrice);
+  const checkoutTotal = checkoutPricing.totalAmount;
   const discPercent = mrp && mrp > priceAfterCoupon ? Math.round(((mrp - priceAfterCoupon) / mrp) * 100) : 0;
 
   const duration = course.powerCourseDuration || 7;
@@ -674,21 +667,39 @@ export default function PowerCourseDetail() {
 
           {/* Tab 3: FAQs */}
           {activeTab === 'faqs' && (
-            <div className="card p-6 bg-white border border-slate-200 rounded-2xl shadow-sm space-y-4">
-              <h3 className="font-extrabold text-slate-800 text-sm">Frequently Asked Questions</h3>
+            <section className="card overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm" aria-labelledby="power-batch-faq-title">
+              <div className="border-b border-slate-100 bg-gradient-to-r from-brand-50/80 via-white to-violet-50/60 px-5 py-5 sm:px-6">
+                <div className="flex items-center gap-3">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-brand-600 shadow-sm ring-1 ring-brand-100">
+                    <CircleHelp size={20} aria-hidden="true" />
+                  </span>
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-[0.2em] text-brand-600">Need help?</p>
+                    <h3 id="power-batch-faq-title" className="mt-0.5 font-display text-base font-black text-slate-900">Frequently Asked Questions</h3>
+                  </div>
+                </div>
+              </div>
               {(course.faqs || []).length === 0 ? (
-                <p className="text-slate-400 text-xs text-center py-6">No FAQs added yet. Admin can add FAQs from the Power Batch settings.</p>
+                <p className="px-6 py-10 text-center text-xs text-slate-400">No FAQs added yet. Admin can add FAQs from the Power Batch settings.</p>
               ) : (
-                <div className="space-y-3">
+                <div className="divide-y divide-slate-100 px-4 sm:px-6">
                   {(course.faqs || []).map((faq, i) => (
-                    <div key={i} className="border-b pb-3.5 last:border-0 last:pb-0 space-y-1">
-                      <h4 className="font-bold text-slate-800 text-xs flex items-center gap-1.5">❓ {faq.question}</h4>
-                      <p className="text-slate-500 text-xs leading-relaxed pl-4">{faq.answer}</p>
-                    </div>
+                    <details key={faq._id || i} className="group py-1" open={i === 0}>
+                      <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-xl px-2 py-4 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 [&::-webkit-details-marker]:hidden">
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-brand-50 text-[11px] font-black text-brand-700">{String(i + 1).padStart(2, '0')}</span>
+                          <span className="text-sm font-bold leading-5 text-slate-800">{faq.question}</span>
+                        </span>
+                        <ChevronDown size={17} aria-hidden="true" className="shrink-0 text-slate-400 transition-transform duration-200 group-open:rotate-180 group-open:text-brand-600" />
+                      </summary>
+                      <div className="pb-5 pl-12 pr-3 text-xs leading-6 text-slate-500 whitespace-pre-line">
+                        {faq.answer}
+                      </div>
+                    </details>
                   ))}
                 </div>
               )}
-            </div>
+            </section>
           )}
         </div>
 
@@ -830,6 +841,12 @@ export default function PowerCourseDetail() {
                   <div className="flex justify-between text-emerald-600 font-bold">
                     <span>Coin discount</span>
                     <span>- ₹{coinDiscount.toFixed(2)}</span>
+                  </div>
+                )}
+                {checkoutPricing.handlingFee > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Internet Handling Charges (3%)</span>
+                    <span>+ ₹{checkoutPricing.handlingFee.toFixed(2)}</span>
                   </div>
                 )}
 

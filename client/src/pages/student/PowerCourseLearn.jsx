@@ -25,9 +25,11 @@ import {
   ExternalLink
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import SecureYTPlayer from '../../components/SecureYTPlayer.jsx';
+import SecureAceVideo from '../../components/SecureAceVideo.jsx';
+import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function PowerCourseLearn() {
+  const { user } = useAuth();
   const { courseId } = useParams();
   const [course, setCourse] = useState(null);
   const [progress, setProgress] = useState(null);
@@ -489,7 +491,7 @@ export default function PowerCourseLearn() {
                           <span className="text-[10px] font-black uppercase text-slate-400 tracking-wider block">Recorded Class</span>
                           {selectedDayData.videoUrl ? (
                             <div className="rounded-xl overflow-hidden aspect-video bg-slate-900 border border-slate-800 shadow-inner">
-                              <SecureYTPlayer url={selectedDayData.videoUrl} title={selectedDayData.videoTitle} />
+                              <SecureAceVideo url={selectedDayData.videoUrl} title={selectedDayData.videoTitle} user={user} />
                             </div>
                           ) : (
                             <div className="aspect-video bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 italic text-xs border border-slate-200 border-dashed">
@@ -841,7 +843,7 @@ export default function PowerCourseLearn() {
               </button>
             </div>
             <div className="p-6">
-              <SecureYTPlayer url={activeVideo.url} title={activeVideo.title} />
+              <div className="aspect-video overflow-hidden rounded-2xl bg-black"><SecureAceVideo url={activeVideo.url} title={activeVideo.title} user={user} /></div>
             </div>
           </div>
         </div>

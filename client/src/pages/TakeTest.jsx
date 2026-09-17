@@ -20,6 +20,11 @@ import {
   Menu,
   Play,
   Save,
+  Calculator,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
 } from 'lucide-react';
 
 // ─── Timer ────────────────────────────────────────────────────────────────────
@@ -63,6 +68,221 @@ function Timer({ totalSecs, startedAt, onExpire }) {
   );
 }
 
+const MIN_QUESTION_ZOOM = 0.8;
+const MAX_QUESTION_ZOOM = 1.6;
+const QUESTION_ZOOM_STEP = 0.1;
+
+function TestDisplayControls({ zoom, onZoomOut, onZoomIn, onResetZoom, isFullscreen, onToggleFullscreen, className = '' }) {
+  const zoomPercent = Math.round(zoom * 100);
+
+  return (
+    <div className={`items-center gap-2 ${className}`}>
+      <div className="inline-flex h-9 overflow-hidden rounded-lg border border-slate-200 bg-white shadow-sm" role="group" aria-label="Question zoom controls">
+        <button
+          type="button"
+          onClick={onZoomOut}
+          disabled={zoom <= MIN_QUESTION_ZOOM}
+          className="grid w-9 place-items-center text-slate-650 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35"
+          title="Zoom out question and options"
+          aria-label="Zoom out question and options"
+        >
+          <Minus size={16} strokeWidth={2.5} />
+        </button>
+        <button
+          type="button"
+          onClick={onResetZoom}
+          className="min-w-12 border-x border-slate-200 px-2 text-[11px] font-black tabular-nums text-slate-700 transition hover:bg-slate-100"
+          title="Reset question zoom to 100%"
+          aria-label={`Reset question zoom. Current zoom ${zoomPercent}%`}
+        >
+          {zoomPercent}%
+        </button>
+        <button
+          type="button"
+          onClick={onZoomIn}
+          disabled={zoom >= MAX_QUESTION_ZOOM}
+          className="grid w-9 place-items-center text-slate-650 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35"
+          title="Zoom in question and options"
+          aria-label="Zoom in question and options"
+        >
+          <Plus size={16} strokeWidth={2.5} />
+        </button>
+      </div>
+      <button
+        type="button"
+        onClick={onToggleFullscreen}
+        aria-pressed={isFullscreen}
+        className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-black shadow-sm transition ${
+          isFullscreen
+            ? 'border-slate-800 bg-slate-800 text-white hover:bg-slate-700'
+            : 'border-slate-200 bg-white text-slate-650 hover:bg-slate-100'
+        }`}
+        title={isFullscreen ? 'Exit full screen' : 'Open full screen'}
+      >
+        {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        <span className="hidden 2xl:inline">{isFullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
+      </button>
+    </div>
+  );
+}
+
+const formatCalculatorValue = (value) => {
+  if (!Number.isFinite(value)) return 'Error';
+  if (value === 0) return '0';
+  const absolute = Math.abs(value);
+  if (absolute >= 1e12 || absolute < 1e-9) return value.toExponential(8).replace(/\.0+e/, 'e');
+  return String(Number.parseFloat(value.toPrecision(12)));
+};
+
+const calculateValue = (left, right, operator) => {
+  if (operator === '+') return left + right;
+  if (operator === '−') return left - right;
+  if (operator === '×') return left * right;
+  if (operator === '÷') return right === 0 ? Number.NaN : left / right;
+  return right;
+};
+
+function TestCalculator({ onClose }) {
+  const [display, setDisplay] = useState('0');
+  const [storedValue, setStoredValue] = useState(null);
+  const [operator, setOperator] = useState(null);
+  const [waitingForOperand, setWaitingForOperand] = useState(false);
+
+  useEffect(() => {
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [onClose]);
+
+  const clear = () => {
+    setDisplay('0');
+    setStoredValue(null);
+    setOperator(null);
+    setWaitingForOperand(false);
+  };
+
+  const inputDigit = (digit) => {
+    if (waitingForOperand || display === 'Error') {
+      setDisplay(String(digit));
+      setWaitingForOperand(false);
+      return;
+    }
+    setDisplay((current) => current === '0' ? String(digit) : `${current}${digit}`.slice(0, 16));
+  };
+
+  const inputDecimal = () => {
+    if (waitingForOperand || display === 'Error') {
+      setDisplay('0.');
+      setWaitingForOperand(false);
+      return;
+    }
+    if (!display.includes('.')) setDisplay(`${display}.`);
+  };
+
+  const chooseOperator = (nextOperator) => {
+    if (display === 'Error') return clear();
+    const inputValue = Number(display);
+    let nextStoredValue = inputValue;
+    if (storedValue !== null && operator && !waitingForOperand) {
+      nextStoredValue = calculateValue(storedValue, inputValue, operator);
+      setDisplay(formatCalculatorValue(nextStoredValue));
+    } else if (storedValue !== null) {
+      nextStoredValue = storedValue;
+    }
+    setStoredValue(nextStoredValue);
+    setOperator(nextOperator);
+    setWaitingForOperand(true);
+  };
+
+  const equals = () => {
+    if (storedValue === null || !operator || display === 'Error') return;
+    const result = calculateValue(storedValue, Number(display), operator);
+    setDisplay(formatCalculatorValue(result));
+    setStoredValue(null);
+    setOperator(null);
+    setWaitingForOperand(true);
+  };
+
+  const applyUnary = (kind) => {
+    if (display === 'Error') return clear();
+    const value = Number(display);
+    let result = value;
+    if (kind === 'sqrt') result = value < 0 ? Number.NaN : Math.sqrt(value);
+    if (kind === 'square') result = value ** 2;
+    if (kind === 'inverse') result = value === 0 ? Number.NaN : 1 / value;
+    if (kind === 'log') result = value <= 0 ? Number.NaN : Math.log10(value);
+    if (kind === 'ln') result = value <= 0 ? Number.NaN : Math.log(value);
+    if (kind === 'pow10') result = 10 ** value;
+    if (kind === 'percent') result = value / 100;
+    if (kind === 'sign') result = -value;
+    setDisplay(formatCalculatorValue(result));
+    setWaitingForOperand(false);
+  };
+
+  const backspace = () => {
+    if (waitingForOperand || display === 'Error') return;
+    setDisplay((current) => current.length <= 1 || (current.length === 2 && current.startsWith('-')) ? '0' : current.slice(0, -1));
+  };
+
+  const keyClass = 'grid h-11 place-items-center rounded-xl border border-slate-200 bg-white text-sm font-black text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 active:scale-95';
+  const operatorClass = 'grid h-11 place-items-center rounded-xl bg-indigo-100 text-lg font-black text-indigo-700 transition hover:bg-indigo-200 active:scale-95';
+
+  return (
+    <section role="dialog" aria-label="Test calculator" className="fixed right-3 top-[4.25rem] z-[70] w-[min(92vw,340px)] overflow-hidden rounded-2xl border border-slate-200 bg-slate-50 shadow-2xl sm:right-6">
+      <div className="flex items-center justify-between bg-slate-900 px-4 py-3 text-white">
+        <div className="flex items-center gap-2"><Calculator size={17} className="text-indigo-300" /><span className="text-xs font-black uppercase tracking-[0.14em]">Calculator</span></div>
+        <button type="button" onClick={onClose} aria-label="Close calculator" className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 hover:bg-white/10 hover:text-white"><X size={16} /></button>
+      </div>
+      <div className="p-3">
+        <div className="mb-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-right shadow-inner">
+          <p className="h-4 text-[10px] font-bold text-slate-400">{storedValue !== null ? `${formatCalculatorValue(storedValue)} ${operator || ''}` : 'ACE TEST TOOL'}</p>
+          <output aria-live="polite" className={`block min-h-9 overflow-hidden text-ellipsis whitespace-nowrap font-mono text-2xl font-black ${display === 'Error' ? 'text-rose-600' : 'text-slate-900'}`}>{display}</output>
+        </div>
+        <div className="mb-2 grid grid-cols-3 gap-2">
+          <button type="button" onClick={() => applyUnary('sqrt')} className={keyClass}>√x</button>
+          <button type="button" onClick={() => applyUnary('square')} className={keyClass}>x²</button>
+          <button type="button" onClick={() => applyUnary('inverse')} className={keyClass}>1/x</button>
+          <button type="button" onClick={() => applyUnary('log')} className={keyClass}>log</button>
+          <button type="button" onClick={() => applyUnary('ln')} className={keyClass}>ln</button>
+          <button type="button" onClick={() => applyUnary('pow10')} className={keyClass}>10ˣ</button>
+        </div>
+        <div className="grid grid-cols-4 gap-2">
+          <button type="button" onClick={clear} className="grid h-11 place-items-center rounded-xl bg-rose-100 text-xs font-black text-rose-700 transition hover:bg-rose-200 active:scale-95">AC</button>
+          <button type="button" onClick={backspace} aria-label="Delete last digit" className={keyClass}>⌫</button>
+          <button type="button" onClick={() => applyUnary('percent')} className={keyClass}>%</button>
+          <button type="button" onClick={() => chooseOperator('÷')} className={operatorClass}>÷</button>
+          {[7, 8, 9].map((digit) => <button type="button" key={digit} onClick={() => inputDigit(digit)} className={keyClass}>{digit}</button>)}
+          <button type="button" onClick={() => chooseOperator('×')} className={operatorClass}>×</button>
+          {[4, 5, 6].map((digit) => <button type="button" key={digit} onClick={() => inputDigit(digit)} className={keyClass}>{digit}</button>)}
+          <button type="button" onClick={() => chooseOperator('−')} className={operatorClass}>−</button>
+          {[1, 2, 3].map((digit) => <button type="button" key={digit} onClick={() => inputDigit(digit)} className={keyClass}>{digit}</button>)}
+          <button type="button" onClick={() => chooseOperator('+')} className={operatorClass}>+</button>
+          <button type="button" onClick={() => applyUnary('sign')} className={keyClass}>±</button>
+          <button type="button" onClick={() => inputDigit(0)} className={keyClass}>0</button>
+          <button type="button" onClick={inputDecimal} className={keyClass}>.</button>
+          <button type="button" onClick={equals} className="grid h-11 place-items-center rounded-xl bg-indigo-600 text-lg font-black text-white shadow-md transition hover:bg-indigo-700 active:scale-95">=</button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TestWatermark() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 top-14 z-20 flex select-none flex-col justify-around overflow-hidden opacity-[0.09]">
+      {[0, 1, 2, 3, 4].map((row) => (
+        <div key={row} className={`flex w-[125%] rotate-[-13deg] items-center justify-around gap-16 ${row % 2 ? '-translate-x-[4%]' : '-translate-x-[12%]'}`}>
+          <img src="/logo-dark.png" alt="" className="w-44 shrink-0 object-contain sm:w-52" />
+          <img src="/logo-dark.png" alt="" className="hidden w-52 shrink-0 object-contain md:block" />
+          <img src="/logo-dark.png" alt="" className="hidden w-52 shrink-0 object-contain xl:block" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 // ─── Instructions Modal ───────────────────────────────────────────────────────
 function InstructionsModal({ test, onStart, onResume, hasResumeSession }) {
   const { user } = useAuth();
@@ -72,6 +292,7 @@ function InstructionsModal({ test, onStart, onResume, hasResumeSession }) {
   const negativeMarks = test.questions?.[0]?.negativeMarks ?? -1;
   const showMarkingScheme = !isDailyTargetTest(test);
   const isRewardedDailyTarget = isDailyTargetTest(test);
+  const isSkillCourseTest = ['chem_labs', 'vedic_maths'].includes(test?.testType);
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans">
@@ -98,7 +319,7 @@ function InstructionsModal({ test, onStart, onResume, hasResumeSession }) {
         <div className="flex-1 overflow-y-auto bg-white border border-slate-200 rounded-2xl p-6 md:p-8 shadow-sm space-y-6 scrollbar-thin">
           {/* Dynamic notices (Attempt Cost & Limits) */}
           <div className="grid md:grid-cols-2 gap-4 select-none">
-            {user?.role !== 'admin' && !isRewardedDailyTarget && (
+            {user?.role !== 'admin' && !isRewardedDailyTarget && !isSkillCourseTest && (
               <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-4 text-xs text-amber-950 leading-relaxed shadow-sm">
                 <div className="font-extrabold mb-1 flex items-center gap-1.5 text-amber-800">
                   <Coins size={14} className="text-amber-600 animate-bounce" /> Attempt Cost: 1 Ace Coin
@@ -119,6 +340,16 @@ function InstructionsModal({ test, onStart, onResume, hasResumeSession }) {
                 </div>
               </div>
             )}
+
+            {test.enableCalculator === true && (
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs leading-relaxed text-indigo-900 shadow-sm">
+                <div className="mb-1 flex items-center gap-1.5 font-extrabold text-indigo-800">
+                  <Calculator size={14} /> Calculator Enabled
+                </div>
+                <div className="font-semibold text-indigo-700">Test start hone ke baad header se calculator open kar sakte hain.</div>
+              </div>
+            )}
+
           </div>
 
           {/* General instructions text block */}
@@ -536,6 +767,9 @@ export default function TakeTest() {
   const [showSummaryScreen, setShowSummaryScreen] = useState(false);
   const [showExitModal, setShowExitModal] = useState(false);
   const [mobilePaletteOpen, setMobilePaletteOpen] = useState(false);
+  const [calculatorOpen, setCalculatorOpen] = useState(false);
+  const [questionZoom, setQuestionZoom] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const [savedQuestionIds, setSavedQuestionIds] = useState(new Set());
   const [showReportModal, setShowReportModal] = useState(false);
@@ -552,6 +786,7 @@ export default function TakeTest() {
   const submittedRef = useRef(false);
   const submittingRef = useRef(false);
   const allowNavigationRef = useRef(false);
+  const testShellRef = useRef(null);
   const userId = user?._id || user?.id;
 
   useEffect(() => {
@@ -581,6 +816,45 @@ export default function TakeTest() {
   useEffect(() => {
     submittingRef.current = submitting;
   }, [submitting]);
+
+  useEffect(() => {
+    const syncFullscreenState = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+    };
+
+    document.addEventListener('fullscreenchange', syncFullscreenState);
+    document.addEventListener('webkitfullscreenchange', syncFullscreenState);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFullscreenState);
+      document.removeEventListener('webkitfullscreenchange', syncFullscreenState);
+    };
+  }, []);
+
+  const changeQuestionZoom = useCallback((direction) => {
+    setQuestionZoom((currentZoom) => {
+      const nextZoom = currentZoom + (direction * QUESTION_ZOOM_STEP);
+      return Math.round(Math.min(MAX_QUESTION_ZOOM, Math.max(MIN_QUESTION_ZOOM, nextZoom)) * 10) / 10;
+    });
+  }, []);
+
+  const toggleFullscreen = useCallback(async () => {
+    const fullscreenElement = document.fullscreenElement || document.webkitFullscreenElement;
+    try {
+      if (fullscreenElement) {
+        const exitFullscreen = document.exitFullscreen || document.webkitExitFullscreen;
+        if (!exitFullscreen) throw new Error('Fullscreen is not supported');
+        await exitFullscreen.call(document);
+        return;
+      }
+
+      const target = testShellRef.current;
+      const requestFullscreen = target?.requestFullscreen || target?.webkitRequestFullscreen;
+      if (!target || !requestFullscreen) throw new Error('Fullscreen is not supported');
+      await requestFullscreen.call(target);
+    } catch {
+      toast.error('Full screen is not supported in this browser.');
+    }
+  }, []);
 
   const getAttemptedCount = useCallback(() => {
     const qList = test?.questions || [];
@@ -663,7 +937,8 @@ export default function TakeTest() {
   }, [testId, nav, userId]);
 
   const handleStart = async () => {
-    if (user?.role !== 'admin' && !isDailyTargetTest(test)) {
+    const isSkillCourseTest = ['chem_labs', 'vedic_maths'].includes(test?.testType);
+    if (user?.role !== 'admin' && !isDailyTargetTest(test) && !isSkillCourseTest) {
       if ((user?.coins || 0) < 1) {
         toast.error('Insufficient Ace Coins! Attempting this test costs 1 Ace Coin. Go to your Coins Wallet or complete daily planner goals to earn more.');
         return;
@@ -1094,7 +1369,9 @@ export default function TakeTest() {
   const countAnsweredMarkedReview = stateList.filter(s => s === 'answered_marked_for_review').length;
 
   return (
-    <div className="min-h-screen bg-[#f1f5f9] flex flex-col select-none">
+    <div ref={testShellRef} className="min-h-screen bg-[#f1f5f9] flex flex-col select-none">
+      {test.enableWatermark === true && <TestWatermark />}
+      {test.enableCalculator === true && calculatorOpen && <TestCalculator onClose={() => setCalculatorOpen(false)} />}
       {/* ─── Header Bar ──────────────────────────────────────────────────────── */}
       <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
         <div className="px-4 md:px-6 h-14 flex items-center justify-between gap-3">
@@ -1108,6 +1385,26 @@ export default function TakeTest() {
             </div>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
+            <TestDisplayControls
+              className="hidden md:flex"
+              zoom={questionZoom}
+              onZoomOut={() => changeQuestionZoom(-1)}
+              onZoomIn={() => changeQuestionZoom(1)}
+              onResetZoom={() => setQuestionZoom(1)}
+              isFullscreen={isFullscreen}
+              onToggleFullscreen={toggleFullscreen}
+            />
+            {test.enableCalculator === true && (
+              <button
+                type="button"
+                onClick={() => setCalculatorOpen((open) => !open)}
+                aria-pressed={calculatorOpen}
+                className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-black transition sm:px-3 ${calculatorOpen ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm' : 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100'}`}
+                title="Open calculator"
+              >
+                <Calculator size={16} /> <span className="hidden sm:inline">Calculator</span>
+              </button>
+            )}
             <Timer totalSecs={test.durationMins * 60} startedAt={startTime} onExpire={submit} />
             <button
               onClick={() => {
@@ -1122,6 +1419,17 @@ export default function TakeTest() {
               Submit Test
             </button>
           </div>
+        </div>
+        <div className="flex items-center justify-end border-t border-slate-100 px-4 py-2 md:hidden">
+          <TestDisplayControls
+            className="flex"
+            zoom={questionZoom}
+            onZoomOut={() => changeQuestionZoom(-1)}
+            onZoomIn={() => changeQuestionZoom(1)}
+            onResetZoom={() => setQuestionZoom(1)}
+            isFullscreen={isFullscreen}
+            onToggleFullscreen={toggleFullscreen}
+          />
         </div>
       </header>
 
@@ -1248,9 +1556,13 @@ export default function TakeTest() {
             </div>
 
             {/* Question Body */}
-            <div className="flex-1 p-4 md:p-6 overflow-y-auto space-y-5">
+            <div className="flex-1 overflow-auto p-4 md:p-6">
+              <div
+                className="origin-top-left space-y-5 transition-[zoom] duration-150"
+                style={{ zoom: questionZoom, width: `${100 / questionZoom}%` }}
+              >
               <div 
-                className="text-[15px] text-slate-800 font-semibold leading-relaxed"
+                className="test-rich-content text-[15px] text-slate-800 font-semibold leading-relaxed"
                 style={getQuestionFontStyle(q)}
                 dangerouslySetInnerHTML={{ __html: q?.question || '' }}
               />
@@ -1337,7 +1649,7 @@ export default function TakeTest() {
                           {String.fromCharCode(65 + oi)}
                         </span>
                         <span
-                          className="min-w-0 flex-1 text-sm text-slate-700 font-medium leading-relaxed pt-0.5"
+                          className="test-rich-content min-w-0 flex-1 text-sm text-slate-700 font-medium leading-relaxed pt-0.5"
                           style={getQuestionFontStyle(q)}
                           dangerouslySetInnerHTML={{ __html: optText }}
                         />
@@ -1394,7 +1706,7 @@ export default function TakeTest() {
                     <p className="text-[10px] font-black uppercase tracking-wider text-slate-400">Solution</p>
                     {q?.explanation ? (
                       <div
-                        className="mt-2 text-sm font-medium leading-relaxed text-slate-700"
+                        className="test-rich-content mt-2 text-sm font-medium leading-relaxed text-slate-700"
                         dangerouslySetInnerHTML={{ __html: q.explanation }}
                       />
                     ) : (
@@ -1413,6 +1725,7 @@ export default function TakeTest() {
                   </div>
                 </div>
               )}
+              </div>
             </div>
 
             {/* Question Actions Toolbar */}

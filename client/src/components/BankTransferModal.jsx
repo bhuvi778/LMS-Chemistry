@@ -3,6 +3,7 @@ import { X, Upload, CheckCircle, Loader2, Building2, Copy, Check } from 'lucide-
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
+import { getCheckoutPricing } from '../utils/pricing';
 
 const BANK_DETAILS = {
   beneficiary: 'KEYSTONE ACADEMY CONNECT (OPC) PRIVATE LIMITED',
@@ -49,7 +50,8 @@ export default function BankTransferModal({ isOpen, onClose, itemType, itemId, i
     finalBaseAmt = Math.max(0, baseAmount - coinDiscountVal);
   }
 
-  const totalAmount = Math.round(finalBaseAmt * 100) / 100;
+  const checkoutPricing = getCheckoutPricing(finalBaseAmt);
+  const totalAmount = checkoutPricing.totalAmount;
 
   if (!isOpen) return null;
 
@@ -193,6 +195,10 @@ export default function BankTransferModal({ isOpen, onClose, itemType, itemId, i
                     <span>- ₹{coinDiscountVal.toFixed(2)}</span>
                   </div>
                 )}
+                <div className="flex justify-between text-sm text-slate-600">
+                  <span>Internet Handling Charges (3%)</span>
+                  <span>+ ₹{checkoutPricing.handlingFee.toFixed(2)}</span>
+                </div>
                 <div className="border-t border-slate-200 pt-2 flex justify-between text-sm font-bold">
                   <span className="text-slate-800">Total to Transfer</span>
                   <span className="text-indigo-600 text-base">₹{totalAmount.toFixed(2)}</span>

@@ -31,17 +31,22 @@ export const generateInvoicePDF = (data) => {
       itemType,
       originalAmount,
       discountAmount,
+      coinDiscount = 0,
+      handlingFee = 0,
+      handlingFeeRate = 0,
       finalAmount,
       razorpayPaymentId,
       couponCode,
     } = data;
-    const typeLabel = itemType === 'test_series'
-      ? 'Test Series'
-      : itemType === 'coin_purchase'
-        ? 'Ace Coins'
-        : itemType === 'power_course'
-          ? 'Power Batch'
-          : 'Course';
+    const typeLabels = {
+      test_series: 'Test Series',
+      coin_purchase: 'Ace Coins',
+      power_course: 'Power Batch',
+      vod_batch: 'VOD Batch',
+      skill_section: 'Chem / Vedic Course',
+      skill_module: 'Chem / Vedic Course',
+    };
+    const typeLabel = typeLabels[itemType] || 'Course';
 
     const doc = new PDFDocument({ margin: 50, size: 'A4' });
     if (hasUnicodeInvoiceFont) {
@@ -99,15 +104,28 @@ export const generateInvoicePDF = (data) => {
 
     // Subtotal area
     let subtotalY = 410;
-    if (discountAmount > 0) {
+    if (discountAmount > 0 || coinDiscount > 0 || handlingFee > 0) {
       doc.fillColor('#6b7280').font(regularFont).fontSize(10).text('Subtotal:', 360, subtotalY);
       doc.text(formatAmount(originalAmount), 480, subtotalY, { width: 80, align: 'right' });
-      subtotalY += 18;
-      doc.fillColor('#10b981').font(regularFont).fontSize(10).text('Discount:', 360, subtotalY);
-      doc.text(`-${formatAmount(discountAmount)}`, 480, subtotalY, { width: 80, align: 'right' });
-      if (couponCode) {
-        subtotalY += 14;
-        doc.fillColor('#6b7280').fontSize(9).text(`Coupon: ${couponCode}`, 360, subtotalY);
+      if (discountAmount > 0) {
+        subtotalY += 18;
+        doc.fillColor('#10b981').font(regularFont).fontSize(10).text('Coupon Discount:', 360, subtotalY);
+        doc.text(`-${formatAmount(discountAmount)}`, 480, subtotalY, { width: 80, align: 'right' });
+        if (couponCode) {
+          subtotalY += 14;
+          doc.fillColor('#6b7280').fontSize(9).text(`Coupon: ${couponCode}`, 360, subtotalY);
+        }
+      }
+      if (coinDiscount > 0) {
+        subtotalY += 18;
+        doc.fillColor('#10b981').font(regularFont).fontSize(10).text('Ace Coins Redeemed:', 360, subtotalY);
+        doc.text(`-${formatAmount(coinDiscount)}`, 480, subtotalY, { width: 80, align: 'right' });
+      }
+      if (handlingFee > 0) {
+        subtotalY += 18;
+        const ratePercent = Math.round((Number(handlingFeeRate) || 0.03) * 10000) / 100;
+        doc.fillColor('#4b5563').font(regularFont).fontSize(10).text(`Internet Handling Charges (${ratePercent}%):`, 330, subtotalY, { width: 145 });
+        doc.text(`+${formatAmount(handlingFee)}`, 480, subtotalY, { width: 80, align: 'right' });
       }
       subtotalY += 18;
     }

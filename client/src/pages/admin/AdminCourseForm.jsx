@@ -19,7 +19,7 @@ const empty = {
   plans: {
     batch: { enabled: true, price: 0, mrp: 0 },
     pro: { enabled: true, price: 0, mrp: 0 },
-    infinity: { enabled: true, price: 0, mrp: 0, seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] }
+    infinity: { enabled: true, price: 0, mrp: 0, seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] }
   },
   validity: { type: 'lifetime', durationValue: 12, durationUnit: 'months', endDate: '' },
   startDate: '',
@@ -39,6 +39,7 @@ const empty = {
   isFree: false,
   comboDescription: '',
   comboCourses: [],
+  comboVodCourses: [],
   comboTestSeries: [],
   allowExtendValidity: false,
   allowFreeze: false,
@@ -54,6 +55,13 @@ const empty = {
   batchInformation: '',
   isAdmissionClosed: false,
   isPowerCourse: false,
+  isVodCourse: false,
+  vodSubscription: {
+    enabled: true,
+    trial: { enabled: true, days: 3, price: 1 },
+    monthly: { enabled: true, price: 0 },
+    quarterly: { enabled: true, price: 0 },
+  },
   powerCourseType: 'other',
   powerCourseDuration: 7,
   dailyPlan: [],
@@ -67,9 +75,11 @@ export default function AdminCourseForm() {
   const duplicateFrom = searchParams.get('duplicateFrom');
   // Detect if accessed via /admin/power-batch/* path for automatic isPowerCourse handling
   const isPowerCourseRoute = location.pathname.includes('/admin/power-batch');
+  const isVodCourseRoute = location.pathname.includes('/admin/vod-batch');
   const [categories, setCategories] = useState([]);
   const [allCourses, setAllCourses] = useState([]);
   const [allPowerCourses, setAllPowerCourses] = useState([]);
+  const [allVodCourses, setAllVodCourses] = useState([]);
   const [allTestSeries, setAllTestSeries] = useState([]);
   const [form, setForm] = useState(empty);
   const [saving, setSaving] = useState(false);
@@ -82,6 +92,7 @@ export default function AdminCourseForm() {
     api.get('/categories').then((r) => setCategories(r.data));
     api.get('/courses?includeUnpublished=true').then((r) => setAllCourses(r.data)).catch(() => {});
     api.get('/courses?includeUnpublished=true&isPowerCourse=true').then((r) => setAllPowerCourses(r.data)).catch(() => {});
+    api.get('/courses?includeUnpublished=true&isVodCourse=true').then((r) => setAllVodCourses(r.data)).catch(() => {});
     api.get('/tests/admin/series').then((r) => setAllTestSeries(r.data)).catch(() => {});
     
     const targetId = id || duplicateFrom;
@@ -126,6 +137,11 @@ export default function AdminCourseForm() {
         } else if (Array.isArray(d.comboCourses)) {
           d.comboCourses = d.comboCourses.map((cc) => (typeof cc === 'object' && cc !== null ? cc._id : cc));
         }
+        if (!d.comboVodCourses) {
+          d.comboVodCourses = [];
+        } else if (Array.isArray(d.comboVodCourses)) {
+          d.comboVodCourses = d.comboVodCourses.map((course) => (typeof course === 'object' && course !== null ? course._id : course));
+        }
         if (!d.comboTestSeries) {
           d.comboTestSeries = [];
         } else if (Array.isArray(d.comboTestSeries)) {
@@ -140,6 +156,14 @@ export default function AdminCourseForm() {
         
         // Power Batch fields
         if (d.isPowerCourse === undefined) d.isPowerCourse = false;
+        if (d.isVodCourse === undefined) d.isVodCourse = false;
+        d.vodSubscription = {
+          ...empty.vodSubscription,
+          ...(d.vodSubscription || {}),
+          trial: { ...empty.vodSubscription.trial, ...(d.vodSubscription?.trial || {}) },
+          monthly: { ...empty.vodSubscription.monthly, ...(d.vodSubscription?.monthly || {}), price: Number(d.vodSubscription?.monthly?.price ?? d.price) || 0 },
+          quarterly: { ...empty.vodSubscription.quarterly, ...(d.vodSubscription?.quarterly || {}) },
+        };
         if (!d.powerCourseType) d.powerCourseType = 'other';
         if (d.powerCourseDuration === undefined) d.powerCourseDuration = 7;
         if (!d.dailyPlan) d.dailyPlan = [];
@@ -150,27 +174,28 @@ export default function AdminCourseForm() {
             d.plans = {
               batch: { enabled: true, price: d.price || 0, mrp: d.mrp || 0 },
               pro: { enabled: false, price: 0, mrp: 0 },
-              infinity: { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] }
+              infinity: { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] }
             };
           } else {
             d.plans = {
               batch: { enabled: true, price: d.price || 0, mrp: d.mrp || 0 },
               pro: { enabled: true, price: Math.round((d.price || 0) * 1.25), mrp: Math.round((d.mrp || 0) * 1.25) },
-              infinity: { enabled: true, price: Math.round((d.price || 0) * 1.5), mrp: Math.round((d.mrp || 0) * 1.5), seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] }
+              infinity: { enabled: true, price: Math.round((d.price || 0) * 1.5), mrp: Math.round((d.mrp || 0) * 1.5), seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] }
             };
           }
         } else {
           if (!d.plans.batch) d.plans.batch = { enabled: true, price: d.price || 0, mrp: d.mrp || 0 };
           if (d.isPowerCourse) {
             d.plans.pro = { enabled: false, price: 0, mrp: 0 };
-            d.plans.infinity = { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] };
+            d.plans.infinity = { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] };
           } else {
             if (!d.plans.pro) d.plans.pro = { enabled: true, price: Math.round((d.price || 0) * 1.25), mrp: Math.round((d.mrp || 0) * 1.25) };
-            if (!d.plans.infinity) d.plans.infinity = { enabled: true, price: Math.round((d.price || 0) * 1.5), mrp: Math.round((d.mrp || 0) * 1.5), seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] };
+            if (!d.plans.infinity) d.plans.infinity = { enabled: true, price: Math.round((d.price || 0) * 1.5), mrp: Math.round((d.mrp || 0) * 1.5), seatsLimit: 10, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] };
           }
           // Ensure arrays are initialized
           if (!d.plans.infinity.courses) d.plans.infinity.courses = [];
           if (!d.plans.infinity.powerCourses) d.plans.infinity.powerCourses = [];
+          if (!d.plans.infinity.vodCourses) d.plans.infinity.vodCourses = [];
           if (!d.plans.infinity.testSeries) d.plans.infinity.testSeries = [];
         }
 
@@ -179,6 +204,9 @@ export default function AdminCourseForm() {
         }
         if (d.plans?.infinity?.powerCourses) {
           d.plans.infinity.powerCourses = d.plans.infinity.powerCourses.map((cc) => (typeof cc === 'object' && cc !== null ? cc._id : cc));
+        }
+        if (d.plans?.infinity?.vodCourses) {
+          d.plans.infinity.vodCourses = d.plans.infinity.vodCourses.map((course) => (typeof course === 'object' && course !== null ? course._id : course));
         }
         if (d.plans?.infinity?.testSeries) {
           d.plans.infinity.testSeries = d.plans.infinity.testSeries.map((ts) => (typeof ts === 'object' && ts !== null ? ts._id : ts));
@@ -194,12 +222,20 @@ export default function AdminCourseForm() {
           plans: {
             batch: { enabled: true, price: 0, mrp: 0 },
             pro: { enabled: false, price: 0, mrp: 0 },
-            infinity: { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], testSeries: [] }
+            infinity: { enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] }
           }
+        }));
+      } else if (isVodCourseRoute || searchParams.get('type') === 'vod') {
+        setForm(f => ({
+          ...f,
+          isPowerCourse: false,
+          isVodCourse: true,
+          courseType: 'recorded',
+          vodSubscription: { ...empty.vodSubscription },
         }));
       }
     }
-  }, [id, duplicateFrom, searchParams, isPowerCourseRoute]);
+  }, [id, duplicateFrom, searchParams, isPowerCourseRoute, isVodCourseRoute]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const setNested = (k, k2, v) => setForm((f) => ({ ...f, [k]: { ...f[k], [k2]: v } }));
@@ -269,17 +305,30 @@ export default function AdminCourseForm() {
   const removeTimetableSlot = (i) => setForm((f) => ({ ...f, timetable: f.timetable.filter((_, idx) => idx !== i) }));
 
   const isPowerMode = form.isPowerCourse || isPowerCourseRoute;
+  const isVodMode = form.isVodCourse || isVodCourseRoute;
 
   const submit = async (e) => {
     e.preventDefault();
     if (!form.categories?.length) { toast.error('Select at least one category'); return; }
 
-    if (!form.isFree && !isPowerMode) {
+    if (!form.isFree && !isPowerMode && !isVodMode) {
       const enabledPlans = ['batch', 'pro', 'infinity'].filter(
         (key) => form.plans?.[key]?.enabled
       );
       if (enabledPlans.length < 2 || enabledPlans.length > 3) {
         toast.error('Please activate between 2 and 3 pricing plans (Min 2, Max 3)');
+        return;
+      }
+    }
+    if (!form.isFree && isVodMode) {
+      const monthlyPrice = Number(form.vodSubscription?.monthly?.price) || 0;
+      const quarterlyPrice = Number(form.vodSubscription?.quarterly?.price) || 0;
+      if (monthlyPrice <= 0 || quarterlyPrice <= 0) {
+        toast.error('Enter valid Monthly and Quarterly subscription amounts');
+        return;
+      }
+      if (form.vodSubscription?.trial?.enabled && ((Number(form.vodSubscription?.trial?.days) || 0) <= 0 || (Number(form.vodSubscription?.trial?.price) || 0) <= 0)) {
+        toast.error('Trial days and trial amount must be greater than 0');
         return;
       }
     }
@@ -298,6 +347,7 @@ export default function AdminCourseForm() {
         payload.isCombo = false;
         payload.comboDescription = '';
         payload.comboCourses = [];
+        payload.comboVodCourses = [];
         payload.comboTestSeries = [];
         payload.allowExtendValidity = false;
         payload.allowFreeze = false;
@@ -308,8 +358,56 @@ export default function AdminCourseForm() {
         payload.demoVideoUrl = '';
         payload.orientationVideoUrl = '';
         payload.batchInformation = '';
+        payload.allowExtendValidity = false;
+        payload.allowFreeze = false;
         payload.timetable = [];
         payload.isFeatured = false;
+      } else if (isVodMode) {
+        payload.isVodCourse = true;
+        payload.isPowerCourse = false;
+        payload.courseType = 'recorded';
+        payload.dailyPlan = [];
+        payload.syllabus = [];
+        payload.isCombo = false;
+        payload.comboDescription = '';
+        payload.comboCourses = [];
+        payload.comboVodCourses = [];
+        payload.comboTestSeries = [];
+        payload.timetable = [];
+        payload.telegramJoinLink = '';
+        payload.demoVideoUrl = '';
+        payload.orientationVideoUrl = '';
+        payload.batchInformation = '';
+        payload.allowExtendValidity = false;
+        payload.allowFreeze = false;
+        payload.extendValidityPrice = 0;
+        payload.extendValidityDurationValue = 1;
+        payload.extendValidityDurationUnit = 'months';
+        payload.vodSubscription = {
+          enabled: !payload.isFree,
+          trial: {
+            enabled: !payload.isFree && payload.vodSubscription?.trial?.enabled !== false,
+            days: Number(payload.vodSubscription?.trial?.days) || 3,
+            price: Number(payload.vodSubscription?.trial?.price) || 1,
+          },
+          monthly: {
+            ...(payload.vodSubscription?.monthly || {}),
+            enabled: !payload.isFree,
+            price: payload.isFree ? 0 : Number(payload.vodSubscription?.monthly?.price) || 0,
+          },
+          quarterly: {
+            ...(payload.vodSubscription?.quarterly || {}),
+            enabled: !payload.isFree,
+            price: payload.isFree ? 0 : Number(payload.vodSubscription?.quarterly?.price) || 0,
+          },
+        };
+        payload.price = payload.vodSubscription.monthly.price;
+        payload.mrp = payload.vodSubscription.monthly.price;
+        payload.plans = {
+          batch: { name: 'VOD Subscription', enabled: true, price: payload.price, mrp: payload.mrp },
+          pro: { name: 'Pro Plan', enabled: false, price: 0, mrp: 0 },
+          infinity: { name: 'Infinity Plan', enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] },
+        };
       }
       if (edit) {
         await api.put(`/courses/${id}`, payload);
@@ -319,7 +417,7 @@ export default function AdminCourseForm() {
         toast.success('Course created');
       }
       // Redirect to the correct list URL based on course type
-      nav(isPowerMode ? '/admin/power-batch' : '/admin/courses');
+      nav(isPowerMode ? '/admin/power-batch' : isVodMode ? '/admin/vod-batch' : '/admin/courses');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -331,12 +429,14 @@ export default function AdminCourseForm() {
     <div className="max-w-full overflow-x-hidden">
       <div className="flex items-center justify-between mb-6">
         <div>
-          <Link to={isPowerMode ? "/admin/power-batch" : "/admin/courses"} className="text-sm text-brand-700 font-semibold">
-            <ArrowLeft size={14} className="inline" /> Back to {isPowerMode ? 'Power Batch' : 'Courses'}
+          <Link to={isPowerMode ? "/admin/power-batch" : isVodMode ? "/admin/vod-batch" : "/admin/courses"} className="text-sm text-brand-700 font-semibold">
+            <ArrowLeft size={14} className="inline" /> Back to {isPowerMode ? 'Power Batch' : isVodMode ? 'VOD Batch' : 'Courses'}
           </Link>
           <h1 className="font-display text-3xl font-extrabold mt-2">
             {isPowerMode
               ? (edit ? 'Edit Power Batch' : duplicateFrom ? 'Duplicate Power Batch' : 'Add New Power Batch')
+              : isVodMode
+                ? (edit ? 'Edit VOD Batch' : duplicateFrom ? 'Duplicate VOD Batch' : 'Add New VOD Batch')
               : (edit ? 'Edit Course' : duplicateFrom ? 'Duplicate Course' : 'Add New Course')
             }
           </h1>
@@ -402,23 +502,25 @@ export default function AdminCourseForm() {
               </div>
             )}
 
-            {/* Thumbnail */}
+            {/* Thumbnail / portrait VOD artwork */}
             <div>
-              <label className="label">Thumbnail</label>
+              <label className="label">{isVodMode ? 'Portrait VOD Banner' : 'Thumbnail'}</label>
               {form.thumbnail && (
-                <img
-                  src={form.thumbnail}
-                  alt="preview"
-                  className="w-full h-36 object-cover rounded-xl mb-2 border border-slate-200"
-                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                />
+                <div className={isVodMode ? 'mb-3 flex justify-center rounded-2xl border border-indigo-100 bg-indigo-50/60 p-3' : ''}>
+                  <img
+                    src={form.thumbnail}
+                    alt="preview"
+                    className={isVodMode ? 'aspect-[4/5] w-full max-w-[230px] rounded-2xl border border-indigo-100 object-cover shadow-lg' : 'mb-2 h-36 w-full rounded-xl border border-slate-200 object-cover'}
+                    onError={(e) => { e.currentTarget.style.display = 'none'; }}
+                  />
+                </div>
               )}
               <div className="flex gap-2">
                 <input
                   className="input flex-1"
                   value={form.thumbnail?.startsWith?.('data:') ? '' : (form.thumbnail || '')}
                   onChange={(e) => set('thumbnail', e.target.value)}
-                  placeholder="Paste image URL…"
+                  placeholder={isVodMode ? 'Paste portrait banner URL…' : 'Paste image URL…'}
                 />
                 <label className="btn-outline cursor-pointer shrink-0 flex items-center gap-1.5">
                   <span>📁 Upload</span>
@@ -434,7 +536,7 @@ export default function AdminCourseForm() {
                   />
                 </label>
               </div>
-              <p className="text-[11px] text-slate-400 mt-1">Upload (max 600 KB) or paste a URL.</p>
+              <p className="text-[11px] text-slate-400 mt-1">{isVodMode ? 'Use a portrait 4:5 banner (recommended 1080 × 1350 px). Upload max 600 KB or paste a URL.' : 'Upload (max 600 KB) or paste a URL.'}</p>
             </div>
 
             <div>
@@ -472,7 +574,7 @@ export default function AdminCourseForm() {
               <textarea className="input min-h-[90px]" value={(form.highlights || []).join('\n')} onChange={(e) => setList('highlights', e.target.value)} />
             </div>
 
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
             <div className="space-y-1 mt-3 text-left">
               <label className="text-sm font-semibold text-slate-700 block">Batch Information PDF / Attachment (Optional)</label>
               <div className="flex gap-2">
@@ -512,7 +614,7 @@ export default function AdminCourseForm() {
           </div>
 
           {/* Syllabus */}
-          {!isPowerMode && (
+          {!isPowerMode && !isVodMode && (
           <div className="card p-6 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide">Syllabus</h2>
@@ -620,7 +722,7 @@ export default function AdminCourseForm() {
           </div>
 
           {/* Timetable */}
-          {!isPowerMode && (
+          {!isPowerMode && !isVodMode && (
           <div className="card p-6 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
               <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide">Class Time Table</h2>
@@ -712,7 +814,7 @@ export default function AdminCourseForm() {
           {/* Pricing */}
           <div className="card p-6 space-y-4">
             <div className="flex items-center justify-between border-b pb-2">
-              <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide">Pricing (INR)</h2>
+              <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide">{isVodMode ? 'VOD Subscription Pricing (INR)' : 'Pricing (INR)'}</h2>
               <label className="flex items-center gap-1.5 cursor-pointer text-xs font-semibold text-brand-700">
                 <input
                   type="checkbox"
@@ -736,15 +838,89 @@ export default function AdminCourseForm() {
                   }}
                   className="rounded border-slate-300 text-brand-600 focus:ring-brand-500"
                 />
-                {isPowerMode ? 'Free Power Batch' : 'Free Course'}
+                {isPowerMode ? 'Free Power Batch' : isVodMode ? 'Free VOD Batch' : 'Free Course'}
               </label>
             </div>
 
             {!form.isFree ? (
-              isPowerMode ? (
+              isVodMode ? (
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                    <p className="text-xs font-black uppercase tracking-wider text-indigo-800">Subscription-based payment</p>
+                    <p className="mt-1 text-[11px] font-semibold leading-5 text-indigo-700">Students choose Monthly or Quarterly only. Razorpay creates the auto-debit mandate during checkout.</p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <label className="label text-xs">Monthly amount (INR)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        className="input text-sm"
+                        value={form.vodSubscription?.monthly?.price ?? 0}
+                        onChange={(e) => {
+                          const value = Number(e.target.value);
+                          setForm((current) => ({
+                            ...current,
+                            price: value,
+                            mrp: value,
+                            vodSubscription: {
+                              ...current.vodSubscription,
+                              monthly: { ...current.vodSubscription?.monthly, enabled: true, price: value },
+                            },
+                          }));
+                        }}
+                      />
+                      <p className="mt-1 text-[10px] font-semibold text-slate-400">Auto-debited every month</p>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3">
+                      <label className="label text-xs">Quarterly amount (INR)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        step="0.01"
+                        className="input text-sm"
+                        value={form.vodSubscription?.quarterly?.price ?? 0}
+                        onChange={(e) => {
+                          const value = Number(e.target.value);
+                          setForm((current) => ({
+                            ...current,
+                            vodSubscription: {
+                              ...current.vodSubscription,
+                              quarterly: { ...current.vodSubscription?.quarterly, enabled: true, price: value },
+                            },
+                          }));
+                        }}
+                      />
+                      <p className="mt-1 text-[10px] font-semibold text-slate-400">Auto-debited every 3 months</p>
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <label className="flex items-center gap-2 text-xs font-black text-emerald-800">
+                      <input
+                        type="checkbox"
+                        checked={form.vodSubscription?.trial?.enabled !== false}
+                        onChange={(e) => setForm((current) => ({
+                          ...current,
+                          vodSubscription: {
+                            ...current.vodSubscription,
+                            trial: { ...current.vodSubscription?.trial, enabled: e.target.checked },
+                          },
+                        }))}
+                      />
+                      Enable paid trial
+                    </label>
+                    {form.vodSubscription?.trial?.enabled !== false && <div className="mt-3 grid grid-cols-2 gap-3">
+                      <div><label className="label text-xs">Trial duration (days)</label><input type="number" min="1" max="30" className="input text-sm" value={form.vodSubscription?.trial?.days ?? 3} onChange={(e) => setForm((current) => ({ ...current, vodSubscription: { ...current.vodSubscription, trial: { ...current.vodSubscription?.trial, days: Number(e.target.value) } } }))} /></div>
+                      <div><label className="label text-xs">Trial charge (INR)</label><input type="number" min="1" step="0.01" className="input text-sm" value={form.vodSubscription?.trial?.price ?? 1} onChange={(e) => setForm((current) => ({ ...current, vodSubscription: { ...current.vodSubscription, trial: { ...current.vodSubscription?.trial, price: Number(e.target.value) } } }))} /></div>
+                    </div>}
+                    <p className="mt-2 text-[10px] font-semibold leading-4 text-emerald-700">₹{Number(form.vodSubscription?.trial?.price) || 1} is collected during mandate authentication; recurring billing starts after {Number(form.vodSubscription?.trial?.days) || 3} days with the selected cycle.</p>
+                  </div>
+                </div>
+              ) : isPowerMode ? (
                 <div className="space-y-3">
                   <p className="text-xs text-slate-500 font-medium">
-                    Configure the flat purchase price for this Power Batch.
+                    Configure one flat purchase price for this Power Batch.
                   </p>
                   <div className="grid grid-cols-2 gap-3">
                     <div>
@@ -1059,6 +1235,7 @@ export default function AdminCourseForm() {
                           />
                         </div>
 
+                        {!isVodMode && <>
                         {/* Bundled Courses for Infinity */}
                         <div className="space-y-1">
                           <label className="label text-xs font-semibold text-slate-700">Bundle Courses (Free Access)</label>
@@ -1133,6 +1310,42 @@ export default function AdminCourseForm() {
                           </div>
                         </div>
 
+                        {/* Bundled VOD Batches for Infinity */}
+                        <div className="space-y-1">
+                          <label className="label text-xs font-semibold text-slate-700">Bundle VOD Batch (Free Access)</label>
+                          <div className="border border-slate-200 rounded-lg p-2 max-h-32 overflow-y-auto space-y-1 bg-white">
+                            {allVodCourses.filter((course) => course._id !== id).map((course) => {
+                              const isChecked = (form.plans?.infinity?.vodCourses || []).includes(course._id);
+                              return (
+                                <label key={course._id} className="flex items-center gap-2 text-[11px] text-slate-600 cursor-pointer hover:text-slate-800 transition">
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    onChange={(event) => {
+                                      const currentList = form.plans?.infinity?.vodCourses || [];
+                                      const updatedList = event.target.checked
+                                        ? [...currentList, course._id]
+                                        : currentList.filter((courseId) => courseId !== course._id);
+                                      setForm((current) => ({
+                                        ...current,
+                                        plans: {
+                                          ...current.plans,
+                                          infinity: { ...current.plans?.infinity, vodCourses: updatedList },
+                                        },
+                                      }));
+                                    }}
+                                    className="rounded text-brand-600 focus:ring-brand-500"
+                                  />
+                                  <span>{course.title}</span>
+                                </label>
+                              );
+                            })}
+                            {allVodCourses.filter((course) => course._id !== id).length === 0 && (
+                              <span className="text-[10px] text-slate-400 block text-center py-2">No VOD Batch available.</span>
+                            )}
+                          </div>
+                        </div>
+
                         {/* Bundled Test Series for Infinity */}
                         <div className="space-y-1">
                           <label className="label text-xs font-semibold text-slate-700">Bundle Test Series (Free Access)</label>
@@ -1169,6 +1382,7 @@ export default function AdminCourseForm() {
                             )}
                           </div>
                         </div>
+                        </>}
                       </div>
                     )}
                   </div>
@@ -1176,7 +1390,7 @@ export default function AdminCourseForm() {
               )
             ) : (
               <div className="text-sm text-emerald-600 font-semibold bg-emerald-50 p-3 rounded-lg border border-emerald-100">
-                {isPowerMode ? 'Free Power Batch selected. The purchase price is set to 0.' : 'Free Course selected. All plan prices set to 0.'}
+                {isPowerMode ? 'Free Power Batch selected. The purchase price is set to 0.' : isVodMode ? 'Free VOD Batch selected. The access price is set to 0.' : 'Free Course selected. All plan prices set to 0.'}
               </div>
             )}
 
@@ -1310,7 +1524,7 @@ export default function AdminCourseForm() {
           </div>
 
           {/* Course Validity */}
-          <div className="card p-6 space-y-4">
+          <div className={`card p-6 space-y-4 ${isVodMode ? 'hidden' : ''}`}>
             <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide border-b pb-2">
               {isPowerMode ? 'Power Batch Validity & Calendar' : 'Course Validity'}
             </h2>
@@ -1363,10 +1577,10 @@ export default function AdminCourseForm() {
               />
             )}
             {form.validity?.type === 'lifetime' && (
-              <p className="text-xs text-emerald-600 font-semibold">♾ Students get lifetime access to this {isPowerMode ? 'power batch' : 'course'}.</p>
+              <p className="text-xs text-emerald-600 font-semibold">♾ Students get lifetime access to this {isPowerMode ? 'power batch' : isVodMode ? 'VOD batch' : 'course'}.</p>
             )}
             {/* Batch Start / End Dates */}
-            <div className="border-t border-slate-100 pt-4 space-y-3">
+            {!isVodMode && <div className="border-t border-slate-100 pt-4 space-y-3">
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">
                 {isPowerMode ? 'Calendar Mode Dates (Optional)' : 'Batch Dates (Optional)'}
               </p>
@@ -1395,15 +1609,15 @@ export default function AdminCourseForm() {
                   />
                 </div>
               </div>
-            </div>
+            </div>}
           </div>
 
           {/* Course Settings */}
           <div className="card p-6 space-y-4">
-            <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide border-b pb-2">{isPowerMode ? 'Batch Settings' : 'Course Settings'}</h2>
+            <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide border-b pb-2">{isPowerMode ? 'Batch Settings' : isVodMode ? 'VOD Batch Settings' : 'Course Settings'}</h2>
             <div>
-              <label className="label">{isPowerMode ? 'Batch Type' : 'Course Type'}</label>
-              <div className="flex gap-2">
+              <label className="label">{isPowerMode ? 'Batch Type' : isVodMode ? 'Delivery Mode' : 'Course Type'}</label>
+              {isVodMode ? <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4"><strong className="block text-sm text-indigo-900">🎬 Guided Recorded VOD Subscription</strong><span className="mt-1 block text-[11px] font-semibold text-indigo-700">Recorded videos, class notes and tests with Monthly or Quarterly recurring auto-debit access.</span></div> : <div className="flex gap-2">
                 {[{ v: 'recorded', l: 'Recorded Batch' }, { v: 'live', l: 'Live Batch' }].map(({ v, l }) => (
                   <button
                     key={v} type="button"
@@ -1419,7 +1633,7 @@ export default function AdminCourseForm() {
                     {v === 'live' ? '🔴' : '🎬'} {l}
                   </button>
                 ))}
-              </div>
+              </div>}
             </div>
             {/* Power Batch Configuration */}
             {isPowerMode ? (
@@ -1468,7 +1682,7 @@ export default function AdminCourseForm() {
               <input className="input" value={form.instructor || ''} onChange={(e) => set('instructor', e.target.value)} />
             </div>
             <div>
-              <label className="label">{isPowerMode ? 'Baseline Batch Rating' : 'Baseline Course Rating'}</label>
+              <label className="label">{isPowerMode ? 'Baseline Batch Rating' : isVodMode ? 'Baseline VOD Rating' : 'Baseline Course Rating'}</label>
               <input
                 type="number"
                 step="0.1"
@@ -1542,7 +1756,7 @@ export default function AdminCourseForm() {
               <label className="label">Language</label>
               <input className="input" value={form.language || ''} onChange={(e) => set('language', e.target.value)} />
             </div>
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
             <div>
               <label className="label">Telegram Join Link</label>
               <input className="input" placeholder="e.g. https://t.me/joinchat/..." value={form.telegramJoinLink || ''} onChange={(e) => set('telegramJoinLink', e.target.value)} />
@@ -1551,7 +1765,7 @@ export default function AdminCourseForm() {
             )}
 
             {/* Demo & Orientation Videos */}
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
             <div className="border-t border-slate-100 pt-4 space-y-3">
               <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">📹 Demo & Orientation Videos</p>
               <p className="text-[11px] text-slate-400">These videos are public — visible to all students without enrollment.</p>
@@ -1581,7 +1795,7 @@ export default function AdminCourseForm() {
               <input type="checkbox" checked={form.isPublished} onChange={(e) => set('isPublished', e.target.checked)} />
               <span className="font-semibold text-sm">Published</span>
             </label>
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={form.isFeatured} onChange={(e) => set('isFeatured', e.target.checked)} />
               <span className="font-semibold text-sm">Featured on home</span>
@@ -1597,13 +1811,13 @@ export default function AdminCourseForm() {
               <span className="font-semibold text-sm text-red-600">This batch admission has been closed (Disables payments)</span>
             </label>
 
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={form.allowExtendValidity || false} onChange={(e) => set('allowExtendValidity', e.target.checked)} />
                 <span className="font-semibold text-sm">Allow extend validity</span>
               </label>
             )}
-            {!isPowerMode && form.allowExtendValidity && (
+            {!isPowerMode && !isVodMode && form.allowExtendValidity && (
               <div className="space-y-3 pl-4 border-l-2 border-brand-200">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1642,14 +1856,14 @@ export default function AdminCourseForm() {
                 </div>
               </div>
             )}
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={form.allowFreeze || false} onChange={(e) => set('allowFreeze', e.target.checked)} />
                 <span className="font-semibold text-sm">Allow course freezing</span>
               </label>
             )}
 
-            {!isPowerMode && (
+            {!isPowerMode && !isVodMode && (
               <div className="border-t border-slate-100 pt-4 space-y-3">
                 <label className="flex items-center gap-2">
                   <input
@@ -1673,7 +1887,7 @@ export default function AdminCourseForm() {
                       />
                     </div>
 
-                    <div className="grid sm:grid-cols-3 gap-3">
+                    <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-3">
                       <div>
                         <label className="label text-xs">Included Courses</label>
                         <div className="border border-slate-200 rounded-xl p-2 max-h-40 overflow-y-auto space-y-1 bg-white">
@@ -1728,6 +1942,35 @@ export default function AdminCourseForm() {
                           })}
                           {allPowerCourses.filter((c) => c._id !== id).length === 0 && (
                             <span className="text-[10px] text-slate-400 block text-center py-2">No power batch available.</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="label text-xs">Included VOD Batch</label>
+                        <div className="border border-slate-200 rounded-xl p-2 max-h-40 overflow-y-auto space-y-1 bg-white">
+                          {allVodCourses.filter((course) => course._id !== id).map((course) => {
+                            const isChecked = (form.comboVodCourses || []).includes(course._id);
+                            return (
+                              <label key={course._id} className="flex items-start gap-2 text-[11px] text-slate-600 cursor-pointer hover:text-slate-800 transition">
+                                <input
+                                  type="checkbox"
+                                  checked={isChecked}
+                                  onChange={(event) => {
+                                    const current = form.comboVodCourses || [];
+                                    const next = event.target.checked
+                                      ? [...current, course._id]
+                                      : current.filter((courseId) => courseId !== course._id);
+                                    set('comboVodCourses', next);
+                                  }}
+                                  className="mt-0.5 shrink-0 rounded text-brand-600 focus:ring-brand-500"
+                                />
+                                <span className="min-w-0 break-words leading-snug">{course.title}</span>
+                              </label>
+                            );
+                          })}
+                          {allVodCourses.filter((course) => course._id !== id).length === 0 && (
+                            <span className="text-[10px] text-slate-400 block text-center py-2">No VOD Batch available.</span>
                           )}
                         </div>
                       </div>
@@ -1855,7 +2098,7 @@ export default function AdminCourseForm() {
           </div>
 
           <button disabled={saving} className="btn-primary w-full justify-center">
-            <Save size={16} /> {saving ? 'Saving…' : edit ? (isPowerMode ? 'Update Power Batch' : 'Update Course') : (isPowerMode ? 'Create Power Batch' : 'Create Course')}
+            <Save size={16} /> {saving ? 'Saving…' : edit ? (isPowerMode ? 'Update Power Batch' : isVodMode ? 'Update VOD Batch' : 'Update Course') : (isPowerMode ? 'Create Power Batch' : isVodMode ? 'Create VOD Batch' : 'Create Course')}
           </button>
         </div>
       </form>

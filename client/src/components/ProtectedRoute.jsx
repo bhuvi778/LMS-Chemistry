@@ -15,7 +15,10 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
     );
   }
 
-  if (!user) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
+  if (!user) {
+    const returnTo = `${loc.pathname}${loc.search}${loc.hash}`;
+    return <Navigate to="/login" state={{ from: returnTo }} replace />;
+  }
   if (adminOnly && user.role !== 'admin') return <Navigate to="/student/dashboard" replace />;
   return children;
 }

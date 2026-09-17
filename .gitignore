@@ -34,6 +34,9 @@ server/mongo_data/
 # Uploaded files (images, PDFs etc.)
 server/uploads/
 
+# Private student documents and identity verification uploads
+server/private/
+
 # Misc
 *.local
 .cache/

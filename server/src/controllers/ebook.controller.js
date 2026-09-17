@@ -2,6 +2,25 @@ import asyncHandler from 'express-async-handler';
 import Ebook from '../models/Ebook.js';
 import Enrollment from '../models/Enrollment.js';
 
+const isClassValue = (value) => /^class\s*[-:]?\s*\d+/i.test(String(value || '').trim());
+
+const normalizeEbookFields = (source = {}) => {
+  const rawGrade = source.grade;
+  const gradeValues = (Array.isArray(rawGrade) ? rawGrade : [rawGrade])
+    .map((value) => String(value || '').trim())
+    .filter(Boolean);
+  const className = String(source.gradeType || '').trim()
+    || gradeValues.find(isClassValue)
+    || '';
+  const examCategories = gradeValues.filter((value) => value !== className && !isClassValue(value));
+
+  return {
+    ...source,
+    gradeType: className,
+    grade: Array.isArray(rawGrade) ? examCategories : (examCategories[0] || ''),
+  };
+};
+
 // ─── Student: list accessible ebooks ─────────────────────────────────────────
 export const listEbooks = asyncHandler(async (req, res) => {
   // Get student's enrolled course IDs
@@ -24,7 +43,7 @@ export const listEbooks = asyncHandler(async (req, res) => {
         eb.courses.length === 0 ||
         eb.courses.some((c) => enrolledCourseIds.includes(String(c)))
       ));
-    return { ...eb, hasAccess };
+    return { ...normalizeEbookFields(eb), hasAccess };
   });
 
   res.json(result);
@@ -58,17 +77,23 @@ export const downloadEbook = asyncHandler(async (req, res) => {
 
 // ─── Admin: CRUD ──────────────────────────────────────────────────────────────
 export const adminListEbooks = asyncHandler(async (_req, res) => {
-  const list = await Ebook.find().populate('courses', 'title').sort({ order: 1, createdAt: -1 });
-  res.json(list);
+  const list = await Ebook.find().populate('courses', 'title').sort({ order: 1, createdAt: -1 }).lean();
+  res.json(list.map(normalizeEbookFields));
 });
 
 export const createEbook = asyncHandler(async (req, res) => {
-  const ebook = await Ebook.create(req.body);
+  const ebook = await Ebook.create(normalizeEbookFields(req.body));
   res.status(201).json(ebook);
 });
 
 export const updateEbook = asyncHandler(async (req, res) => {
-  const ebook = await Ebook.findByIdAndUpdate(req.params.id, req.body, { new: true });
+  const payload = { ...req.body };
+  if (Object.hasOwn(req.body, 'grade') || Object.hasOwn(req.body, 'gradeType')) {
+    const normalized = normalizeEbookFields(req.body);
+    payload.grade = normalized.grade;
+    payload.gradeType = normalized.gradeType;
+  }
+  const ebook = await Ebook.findByIdAndUpdate(req.params.id, payload, { new: true });
   if (!ebook) { res.status(404); throw new Error('Ebook not found'); }
   res.json(ebook);
 });

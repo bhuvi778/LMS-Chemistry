@@ -1,5 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getMessaging, getToken, onMessage } from 'firebase/messaging';
+import { getPWARegistration } from './pwa.js';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -37,8 +38,11 @@ export const requestFCMToken = async () => {
   try {
     const permission = await Notification.requestPermission();
     if (permission !== 'granted') return null;
+    const serviceWorkerRegistration = await getPWARegistration();
+    if (!serviceWorkerRegistration) return null;
     const token = await getToken(messaging, {
       vapidKey: import.meta.env.VITE_FIREBASE_VAPID_KEY,
+      serviceWorkerRegistration,
     });
     return token || null;
   } catch {

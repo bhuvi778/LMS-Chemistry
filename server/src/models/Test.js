@@ -71,13 +71,15 @@ const testSchema = new mongoose.Schema(
     shuffleQuestions: { type: Boolean, default: false },
     shuffleOptions: { type: Boolean, default: false },
     resumeOnExit: { type: Boolean, default: false },
+    enableCalculator: { type: Boolean, default: false },
+    enableWatermark: { type: Boolean, default: false },
     // Status
     isActive: { type: Boolean, default: true },
     isPublished: { type: Boolean, default: true },
     // Test type
     testType: {
       type: String,
-      enum: ['test_series', 'previous_paper', 'quiz', 'live_test', 'infinite_practice', 'loop', 'daily_target'],
+      enum: ['test_series', 'previous_paper', 'quiz', 'live_test', 'infinite_practice', 'loop', 'daily_target', 'chem_labs', 'vedic_maths'],
       default: 'test_series',
     },
     // Scheduling for live tests

@@ -73,7 +73,7 @@ export default function Session() {
         setPreferredDate('');
       }
     } catch (err) {
-      console.error('Failed to load 1:1 session settings:', err);
+      console.error('Failed to load 1:1 Mentorship settings:', err);
     }
   };
 
@@ -103,7 +103,7 @@ export default function Session() {
         await loadSessionSettings(enrolls);
       }
     } catch (error) {
-      toast.error('Failed to load 1:1 session data');
+      toast.error('Failed to load 1:1 Mentorship data');
       console.error(error);
     } finally {
       setLoadingAccess(false);
@@ -139,7 +139,7 @@ export default function Session() {
         category
       });
 
-      toast.success(`${sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Session'} request submitted!`);
+      toast.success(`${sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Mentorship'} request submitted!`);
       setShowRequestModal(false);
       setSubject('');
       setDescription('');
@@ -244,7 +244,7 @@ export default function Session() {
               </span>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Unlock 1:1 Session</h1>
               <p className="text-slate-300 text-sm max-w-lg mx-auto leading-relaxed">
-                Accelerate your learning path with personalized guidance. 1:1 sessions with top Chemistry faculty are exclusively available for Infinity plan subscribers.
+                Accelerate your learning path with personalized guidance. 1:1 Mentorship with top Chemistry faculty is exclusively available for Infinity plan subscribers.
               </p>
             </div>
 
@@ -255,7 +255,7 @@ export default function Session() {
               </div>
               <div className="flex items-center gap-3 text-xs">
                 <span className="text-emerald-400 text-base">✓</span>
-                <span className="text-slate-200 font-bold text-slate-300">Live 1:1 sessions with assigned mentors</span>
+                <span className="text-slate-200 font-bold text-slate-300">Live 1:1 Mentorship with assigned mentors</span>
               </div>
               <div className="flex items-center gap-3 text-xs">
                 <span className="text-emerald-400 text-base">✓</span>
@@ -289,7 +289,7 @@ export default function Session() {
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">1:1 Session</h1>
             <p className="text-slate-300 text-sm max-w-xl">
-              Book monthly 1:1 sessions and weekly 1:1 doubt calls with expert Chemistry mentors.
+              Choose 1:1 Mentorship or 1:1 Doubt and book a session with an expert Chemistry mentor.
             </p>
           </div>
           <button
@@ -318,7 +318,7 @@ export default function Session() {
         ) : (
           <div className="grid gap-6">
             {bookings.map(booking => {
-              const sessionLabel = booking.sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Session';
+              const sessionLabel = booking.sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Mentorship';
               const dateStr = new Date(booking.preferredDate).toLocaleDateString('en-IN', {
                 weekday: 'long',
                 year: 'numeric',
@@ -519,7 +519,7 @@ export default function Session() {
                       }`}
                     >
                       <Users size={16} className={sessionType === 'mentorship' ? 'text-indigo-600' : 'text-slate-400'} />
-                      <div className="mt-2 text-xs font-black">1:1 Session</div>
+                      <div className="mt-2 text-xs font-black">1:1 Mentorship</div>
                       <div className="text-[10px] font-semibold opacity-75">
                         {getRangeCounts('mentorship', preferredDate || new Date()).month}/{mentorshipSettings.mentorshipMonthlyLimit} this month
                       </div>
@@ -544,7 +544,7 @@ export default function Session() {
                   {selectedLimitReached && (
                     <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-bold text-amber-700">
                       {monthlyLimitReached
-                        ? `Monthly limit reached for ${sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Session'}.`
+                        ? `Monthly limit reached for ${sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Mentorship'}.`
                         : 'Weekly 1:1 Doubt limit reached for the selected date.'}
                     </div>
                   )}

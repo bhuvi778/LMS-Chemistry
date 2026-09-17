@@ -2,14 +2,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
-import toast from 'react-hot-toast';
 import {
   ClipboardList,
-  Layers,
   Clock,
   Star,
   Lock,
-  Unlock,
   Search,
   ChevronRight,
   Filter,
@@ -19,12 +16,13 @@ import {
   Zap,
   Trophy,
   FileText,
-  Share2,
   Coins,
   XCircle,
   Repeat,
   Play,
   X,
+  LogIn,
+  ShieldCheck,
 } from 'lucide-react';
 import MyMistakes from './student/MyMistakes.jsx';
 import RevisionQueue from './student/RevisionQueue.jsx';
@@ -44,6 +42,13 @@ const DIFFICULTY_LABELS = {
 const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
 
 const PRACTICE_PAGE_SIZE = 12;
+const LOGIN_REQUIRED_PRACTICE_TABS = new Set(['quiz', 'infinite', 'pyq']);
+
+const PRACTICE_LOGIN_LABELS = {
+  quiz: 'DPPs & Self Learn',
+  infinite: 'Infinite Practice',
+  pyq: 'Chapter-wise PYQs',
+};
 
 const getStoredTestSession = (testId, userId) => {
   try {
@@ -280,52 +285,39 @@ function TestCard({ test, myAttempts = [] }) {
   );
 }
 
-function SeriesCard({ series }) {
+function PracticeLoginGate({ practiceTab }) {
+  const moduleLabel = PRACTICE_LOGIN_LABELS[practiceTab] || 'Prep Arena';
+
   return (
-    <div className="bg-white rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all overflow-hidden relative group">
-      <div className="h-2 bg-gradient-to-r from-brand-500 to-purple-600" />
-      <div className="p-5">
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white flex-shrink-0">
-            <Layers size={18} />
-          </div>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => {
-                const url = `${window.location.origin}/test-series/${series._id}`;
-                navigator.clipboard.writeText(url);
-                toast.success('Test Series link copied to clipboard!');
-              }}
-              className="p-1.5 rounded-full bg-slate-50 hover:bg-slate-100 text-slate-500 hover:text-brand-600 transition flex items-center justify-center"
-              title="Share Test Series"
-            >
-              <Share2 size={13} />
-            </button>
-            <div className={`flex items-center gap-1 text-xs font-medium ${series.isFree ? 'text-emerald-600' : 'text-slate-500'}`}>
-              {series.isFree ? <><Unlock size={12} /> Free</> : <><Lock size={12} /> Enrolled</>}
-            </div>
-          </div>
+    <div className="relative overflow-hidden rounded-3xl border border-brand-100 bg-white px-6 py-12 text-center shadow-sm sm:px-10">
+      <div className="pointer-events-none absolute -left-20 -top-20 h-56 w-56 rounded-full bg-brand-100/60 blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-24 -right-16 h-64 w-64 rounded-full bg-violet-100/70 blur-3xl" />
+      <div className="relative mx-auto max-w-lg">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand-600 to-violet-600 text-white shadow-lg shadow-brand-200">
+          <ShieldCheck size={26} />
         </div>
-        <h3 className="font-bold text-slate-800 mb-1 leading-snug">{series.title}</h3>
-        {series.description && (
-          <p className="text-sm text-slate-500 line-clamp-2 mb-3">{series.description}</p>
-        )}
-        <div className="flex items-center gap-4 text-xs text-slate-500 mb-3">
-          <span className="flex items-center gap-1"><ClipboardList size={12} /> {series.tests?.length || 0} tests</span>
+        <div className="mt-5 inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-brand-700">
+          <Lock size={11} /> Login required
         </div>
-        {(series.examTags || []).length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mb-4">
-            {series.examTags.map((tag) => (
-              <span key={tag} className="px-2 py-0.5 bg-amber-50 text-amber-700 rounded-full text-xs font-medium">{tag}</span>
-            ))}
-          </div>
-        )}
-        <Link
-          to={`/test-series/${series._id}`}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-brand-600 to-purple-600 text-white hover:opacity-90 transition"
-        >
-          <Layers size={14} /> View Series
-        </Link>
+        <h2 className="mt-3 text-2xl font-black text-slate-900">Login to open {moduleLabel}</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm font-medium leading-6 text-slate-500">
+          Your attempts, progress, solutions and practice history are securely saved to your student account.
+        </p>
+        <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+          <Link
+            to="/login"
+            state={{ from: '/tests' }}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700"
+          >
+            <LogIn size={16} /> Login to Continue
+          </Link>
+          <Link
+            to="/register"
+            className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-bold text-slate-650 transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"
+          >
+            Create Student Account
+          </Link>
+        </div>
       </div>
     </div>
   );
@@ -334,32 +326,28 @@ function SeriesCard({ series }) {
 export default function TestPortal() {
   const { user } = useAuth();
   const [tests, setTests] = useState([]);
-  const [series, setSeries] = useState([]);
   const [categories, setCategories] = useState([]);
   const [myAttempts, setMyAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('tests'); // tests | series
+  const [tab, setTab] = useState('tests'); // tests | mistakes | revision
   const [practiceTab, setPracticeTab] = useState('quiz'); // quiz | live | infinite | pyq
   const [liveStatus, setLiveStatus] = useState('ongoing'); // ongoing | upcoming | attempted
   const [q, setQ] = useState('');
   const [difficulty, setDifficulty] = useState('');
-  const [seriesCategory, setSeriesCategory] = useState(''); // category filter for series tab
   const [practiceCategory, setPracticeCategory] = useState(''); // category filter for practice tab
   const [practiceSubCategory, setPracticeSubCategory] = useState('');
-  const [seriesSubCategory, setSeriesSubCategory] = useState('');
   const [practicePage, setPracticePage] = useState(1);
+  const practiceNeedsLogin = !user && LOGIN_REQUIRED_PRACTICE_TABS.has(practiceTab);
 
   useEffect(() => {
     const fetchAll = async () => {
       setLoading(true);
       try {
-        const [tRes, sRes, cRes] = await Promise.all([
+        const [tRes, cRes] = await Promise.all([
           api.get('/tests/tests'),
-          api.get('/tests/series'),
           api.get('/categories').catch(() => ({ data: [] })),
         ]);
         setTests(tRes.data);
-        setSeries(sRes.data);
         setCategories(cRes.data || []);
         if (user) {
           const aRes = await api.get('/tests/attempts/me');
@@ -441,16 +429,6 @@ export default function TestPortal() {
     return matchQ && matchD && t.testType === 'previous_paper' && t.displayMode !== 'series_only';
   }).length;
 
-  const filteredSeries = series.filter((s) => {
-    const matchQ = !q || s.title.toLowerCase().includes(q.toLowerCase());
-    const matchCat = !seriesCategory || (s.categories || []).includes(seriesCategory);
-    const matchSubCat = !seriesSubCategory || (s.subCategories || []).includes(seriesSubCategory);
-    return matchQ && matchCat && matchSubCat;
-  });
-
-  // Extract all unique categories from all series
-  const allSeriesCategories = [...new Set(series.flatMap((s) => s.categories || []))].filter(Boolean);
-
   // Pre-calculate active categories for practice tests tab (count > 0)
   const activePracticeCategories = [...new Set(tests.flatMap((t) => t.categories || []))]
     .filter(Boolean)
@@ -483,18 +461,6 @@ export default function TestPortal() {
         }
         return false;
       }).length;
-      return { cat, count };
-    })
-    .filter((item) => item.count > 0);
-
-  // Pre-calculate active categories for test series tab (count > 0)
-  const activeSeriesCategories = allSeriesCategories
-    .map((cat) => {
-      const count = series.filter(
-        (s) =>
-          (!q || s.title.toLowerCase().includes(q.toLowerCase())) &&
-          (s.categories || []).includes(cat)
-      ).length;
       return { cat, count };
     })
     .filter((item) => item.count > 0);
@@ -557,6 +523,7 @@ export default function TestPortal() {
                 </div>
               </div>
             )}
+            <Link to={user ? '/student/test-series' : '/test-series'} className="mt-6 inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur transition hover:bg-white/20"><Trophy size={15} /> Browse Test Series <ChevronRight size={14} /></Link>
           </div>
         </div>
       </div>
@@ -594,14 +561,6 @@ export default function TestPortal() {
             }`}
           >
             <ClipboardList size={15} /> Practice ({practiceCount})
-          </button>
-          <button
-            onClick={() => setTab('series')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-lg text-sm font-semibold transition ${
-              tab === 'series' ? 'bg-white shadow text-slate-800' : 'text-slate-500 hover:text-slate-700'
-            }`}
-          >
-            <Layers size={15} /> Test Series ({filteredSeries.length})
           </button>
           {user && (
             <>
@@ -768,7 +727,9 @@ export default function TestPortal() {
           </div>
         )}
 
-        {loading ? (
+        {practiceNeedsLogin && tab === 'tests' ? (
+          <PracticeLoginGate practiceTab={practiceTab} />
+        ) : loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-3 gap-5">
             {[...Array(PRACTICE_PAGE_SIZE)].map((_, n) => (
               <div key={n} className="bg-white rounded-2xl border border-slate-100 h-64 animate-pulse" />
@@ -829,94 +790,7 @@ export default function TestPortal() {
               )}
             </>
           )
-        ) : (
-          <>
-            {/* Category filter chips for series */}
-            {activeSeriesCategories.length > 0 && (
-              <div className="flex flex-wrap gap-2 mb-5 items-center">
-                <span className="text-xs font-semibold text-slate-500 mr-1">Filter by Category:</span>
-                <button
-                  onClick={() => {
-                    setSeriesCategory('');
-                    setSeriesSubCategory('');
-                  }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                    !seriesCategory
-                      ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
-                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  All ({series.filter((s) => !q || s.title.toLowerCase().includes(q.toLowerCase())).length})
-                </button>
-                {activeSeriesCategories.map(({ cat, count }) => (
-                  <button
-                    key={cat}
-                    onClick={() => {
-                      setSeriesCategory(seriesCategory === cat ? '' : cat);
-                      setSeriesSubCategory('');
-                    }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
-                      seriesCategory === cat
-                        ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-brand-300'
-                    }`}
-                  >
-                    {cat} ({count})
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Sub-Category filter chips for series */}
-            {seriesCategory && (
-              (() => {
-                const catObj = categories.find(c => c.name === seriesCategory);
-                const subs = catObj?.subcategories || [];
-                if (subs.length === 0) return null;
-                return (
-                  <div className="flex flex-wrap gap-2 mb-5 items-center bg-slate-100/50 p-2.5 rounded-xl border border-slate-200/60">
-                    <span className="text-[10px] font-bold text-slate-500 mr-1">Sub-Categories:</span>
-                    <button
-                      onClick={() => setSeriesSubCategory('')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                        !seriesSubCategory
-                          ? 'bg-slate-800 text-white border-slate-800 shadow-sm'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                      }`}
-                    >
-                      All
-                    </button>
-                    {subs.map((sub) => (
-                      <button
-                        key={sub}
-                        onClick={() => setSeriesSubCategory(seriesSubCategory === sub ? '' : sub)}
-                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                          seriesSubCategory === sub
-                            ? 'bg-brand-600 text-white border-brand-600 shadow-sm'
-                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50 hover:border-brand-300'
-                        }`}
-                      >
-                        {sub}
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()
-            )}
-            {filteredSeries.length === 0 ? (
-              <div className="text-center py-16 text-slate-400">
-                <Layers size={40} className="mx-auto mb-3 opacity-30" />
-                <p>No test series available yet.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
-                {filteredSeries.map((s) => (
-                  <SeriesCard key={s._id} series={s} />
-                ))}
-              </div>
-            )}
-          </>
-        )}
+        ) : null}
       </div>
     </div>
   );

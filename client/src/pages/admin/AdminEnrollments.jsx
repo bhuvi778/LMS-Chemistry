@@ -61,7 +61,8 @@ export default function AdminEnrollments() {
       result = result.filter((e) => {
         if (productFilter === 'TEST_SERIES') return e.type === 'test_series';
         if (productFilter === 'POWER_BATCH') return e.type === 'course' && e.course?.isPowerCourse === true;
-        return e.type === 'course' && e.course?.isPowerCourse !== true;
+        if (productFilter === 'VOD_BATCH') return e.type === 'course' && e.course?.isVodCourse === true;
+        return e.type === 'course' && e.course?.isPowerCourse !== true && e.course?.isVodCourse !== true;
       });
     }
     if (statusFilter !== 'ALL') result = result.filter((e) => e.paymentStatus === statusFilter);
@@ -95,9 +96,12 @@ export default function AdminEnrollments() {
 
   const handleExtendValidity = async () => {
     try {
+      const canChangePlan = extendingEnroll.type !== 'test_series'
+        && !extendingEnroll.course?.isPowerCourse
+        && !extendingEnroll.course?.isVodCourse;
       const { data } = await api.put(`/admin/enrollments/${extendingEnroll._id}/extend`, {
         validUntil: newValidityDate || null,
-        planType: newPlanType,
+        ...(canChangePlan ? { planType: newPlanType } : {}),
       });
       setList((prev) =>
         prev.map((e) =>
@@ -106,8 +110,12 @@ export default function AdminEnrollments() {
             : e
         )
       );
-      const planName = extendingEnroll.course?.plans?.[newPlanType]?.name || newPlanType.toUpperCase();
-      toast.success(`Validity and Plan updated to "${planName}" successfully!`);
+      if (canChangePlan) {
+        const planName = extendingEnroll.course?.plans?.[newPlanType]?.name || newPlanType.toUpperCase();
+        toast.success(`Validity and Plan updated to "${planName}" successfully!`);
+      } else {
+        toast.success('Enrollment validity updated successfully!');
+      }
       setExtendingEnroll(null);
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Failed to update validity');
@@ -138,6 +146,7 @@ export default function AdminEnrollments() {
             <option value="ALL">All Products</option>
             <option value="COURSE">Courses</option>
             <option value="POWER_BATCH">Power Batch</option>
+            <option value="VOD_BATCH">VOD Batch</option>
             <option value="TEST_SERIES">Test Series</option>
           </select>
 
@@ -247,6 +256,13 @@ export default function AdminEnrollments() {
                         <span className="chip bg-amber-100 text-amber-800 text-[10px] font-bold">Test Series</span>
                       ) : e.course?.isPowerCourse ? (
                         <span className="chip bg-brand-500 text-white text-[10px] font-bold uppercase tracking-wider">Power Batch</span>
+                      ) : e.course?.isVodCourse ? (
+                        <>
+                          <span className="chip bg-indigo-600 text-white text-[10px] font-bold uppercase tracking-wider">VOD Batch</span>
+                          <span className="chip bg-indigo-50 text-indigo-700 text-[10px] uppercase font-semibold">
+                            VOD Subscription
+                          </span>
+                        </>
                       ) : (
                         <>
                           <span className="chip bg-violet2-100 text-violet2-850 text-[10px] font-bold">Course</span>
@@ -292,13 +308,13 @@ export default function AdminEnrollments() {
             <h3 className="text-lg font-bold text-slate-800 mb-2">Extend Enrollment Validity</h3>
             <div className="space-y-1.5 text-xs text-slate-650 bg-slate-50 border border-slate-200/60 p-3.5 rounded-2xl mb-4">
               <div>Student: <span className="font-semibold text-slate-850">{extendingEnroll.student?.name}</span></div>
-              <div>{extendingEnroll.type === 'test_series' ? 'Test Series' : 'Course'}: <span className="font-semibold text-slate-850">{extendingEnroll.course?.title}</span></div>
+              <div>{extendingEnroll.type === 'test_series' ? 'Test Series' : extendingEnroll.course?.isPowerCourse ? 'Power Batch' : extendingEnroll.course?.isVodCourse ? 'VOD Batch' : 'Course'}: <span className="font-semibold text-slate-850">{extendingEnroll.course?.title}</span></div>
               {extendingEnroll.type !== 'test_series' && (
-                <div>Current Plan: <span className="chip bg-brand-50 text-brand-700 font-bold uppercase py-0.5 px-1.5 text-[10px]">{extendingEnroll.course?.isPowerCourse ? 'Power Batch' : (extendingEnroll.course?.plans?.[extendingEnroll.planType || 'batch']?.name || extendingEnroll.planType || 'batch')}</span></div>
+                <div>Current Plan: <span className="chip bg-brand-50 text-brand-700 font-bold uppercase py-0.5 px-1.5 text-[10px]">{extendingEnroll.course?.isPowerCourse ? 'Power Batch' : extendingEnroll.course?.isVodCourse ? 'VOD Subscription' : (extendingEnroll.course?.plans?.[extendingEnroll.planType || 'batch']?.name || extendingEnroll.planType || 'batch')}</span></div>
               )}
               <div>Current Expiry: <span className="font-semibold text-slate-850">{extendingEnroll.validUntil ? new Date(extendingEnroll.validUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Lifetime'}</span></div>
             </div>
-            {extendingEnroll.type !== 'test_series' && !extendingEnroll.course?.isPowerCourse && (
+            {extendingEnroll.type !== 'test_series' && !extendingEnroll.course?.isPowerCourse && !extendingEnroll.course?.isVodCourse && (
               <div className="mb-4">
                 <label className="text-xs font-bold text-slate-500 block mb-1">Plan Level (Upgrade/Downgrade)</label>
                 <select
@@ -371,6 +387,13 @@ function EnrollCard({ e, onExtend }) {
             <div className="flex gap-1 mt-1.5 flex-wrap">
               {c.isPowerCourse ? (
                 <span className="chip bg-brand-650 text-white text-[9px] uppercase font-black px-1.5 py-0.5">Power Batch</span>
+              ) : c.isVodCourse ? (
+                <>
+                  <span className="chip bg-indigo-600 text-white text-[9px] uppercase font-black px-1.5 py-0.5">VOD Batch</span>
+                  <span className="chip bg-indigo-500 text-white text-[10px] uppercase font-bold">
+                    VOD Subscription
+                  </span>
+                </>
               ) : (
                 <>
                   <span className="chip bg-violet-600 text-white text-[9px] uppercase font-black px-1.5 py-0.5">Course</span>
@@ -390,7 +413,9 @@ function EnrollCard({ e, onExtend }) {
           <div>
             <div className="text-white font-bold text-sm leading-tight line-clamp-2 drop-shadow">{c.title || 'Test Series'}</div>
             <div className="flex gap-1 mt-1.5 flex-wrap">
-              <span className="chip bg-amber-500 text-white text-[9px] uppercase font-black px-1.5 py-0.5">Test Series</span>
+              <span className={`chip text-white text-[9px] uppercase font-black px-1.5 py-0.5 ${e.type === 'test_series' ? 'bg-amber-500' : c.isPowerCourse ? 'bg-brand-650' : c.isVodCourse ? 'bg-indigo-600' : 'bg-violet-600'}`}>
+                {e.type === 'test_series' ? 'Test Series' : c.isPowerCourse ? 'Power Batch' : c.isVodCourse ? 'VOD Batch' : 'Course'}
+              </span>
               {c.category && <span className="chip bg-white/95 text-brand-700 text-[10px]">{c.category}</span>}
             </div>
           </div>

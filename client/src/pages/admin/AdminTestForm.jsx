@@ -24,19 +24,77 @@ import {
   FileText,
   Sigma,
   Atom,
+  Calculator,
+  ShieldCheck,
+  Eye,
+  Monitor,
+  Smartphone,
+  Clock3,
 } from 'lucide-react';
 
 const RICH_TEXT_OPTS = {
   height: 120,
   defaultStyle: 'font-size: 18px;',
+  imageAccept: 'image/png,image/jpeg,image/webp,image/gif',
+  imageMultipleFile: false,
   buttonList: [
     ['bold', 'underline', 'italic', 'strike'],
     ['font', 'fontSize'],
     ['fontColor', 'hiliteColor'],
     ['subscript', 'superscript'],
     ['removeFormat'],
-    ['image'],
+    ['table', 'image'],
   ],
+};
+
+const MAX_EDITOR_IMAGE_SIZE = 10 * 1024 * 1024;
+
+const uploadEditorImage = (files, _info, uploadHandler) => {
+  const selectedFiles = Array.from(files || []);
+  if (!selectedFiles.length) {
+    uploadHandler();
+    return undefined;
+  }
+  const invalidFile = selectedFiles.find((file) => !file.type?.startsWith('image/'));
+  if (invalidFile) {
+    toast.error('Please select a valid image file');
+    uploadHandler();
+    return undefined;
+  }
+  const oversizedFile = selectedFiles.find((file) => file.size > MAX_EDITOR_IMAGE_SIZE);
+  if (oversizedFile) {
+    toast.error(`“${oversizedFile.name}” is larger than 10 MB`);
+    uploadHandler();
+    return undefined;
+  }
+
+  (async () => {
+    const toastId = `test-editor-image-${Date.now()}`;
+    toast.loading('Uploading image…', { id: toastId });
+    try {
+      const result = [];
+      for (const file of selectedFiles) {
+        const formData = new FormData();
+        formData.append('file', file);
+        const { data } = await api.post('/upload/image', formData, {
+          onUploadProgress: (progress) => {
+            if (!progress.total) return;
+            const percentage = Math.min(100, Math.round((progress.loaded * 100) / progress.total));
+            toast.loading(`Uploading image… ${percentage}%`, { id: toastId });
+          },
+        });
+        result.push({ url: data.url, name: data.filename || file.name, size: data.size || file.size });
+      }
+      uploadHandler({ result });
+      toast.success('Image uploaded', { id: toastId });
+    } catch (error) {
+      uploadHandler();
+      toast.error(error.response?.data?.message || error.message || 'Image upload failed', { id: toastId });
+    }
+  })();
+
+  // SunEditor waits until uploadHandler is called by the async upload above.
+  return undefined;
 };
 
 function EditorDontBox({ items }) {
@@ -46,6 +104,17 @@ function EditorDontBox({ items }) {
         <X size={12} /> Don't
       </div>
       <div>{items}</div>
+    </div>
+  );
+}
+
+function TableEditorHint() {
+  return (
+    <div className="mb-2 flex items-start gap-2 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-[11px] font-semibold leading-relaxed text-sky-800">
+      <span className="mt-0.5 grid h-5 w-5 shrink-0 place-items-center rounded-md bg-sky-100 text-[10px] font-black">▦</span>
+      <span>
+        Matching List ya tabular question ke liye editor toolbar ka <strong>Table</strong> button use karein. Rows/columns select karke har cell mein text, image aur formula add kiya ja sakta hai.
+      </span>
     </div>
   );
 }
@@ -284,6 +353,159 @@ const blankQ = () => ({
 
 const PRACTICE_PAPER_QUESTION_LIMIT = 5;
 
+const hasVisibleRichText = (value) => {
+  const html = String(value || '');
+  return /<(img|table|math|svg)\b/i.test(html) || html.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim().length > 0;
+};
+
+function TestPaperPreview({ form, onClose }) {
+  const [viewport, setViewport] = useState('desktop');
+  useEffect(() => {
+    const previousOverflow = document.body.style.overflow;
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [onClose]);
+
+  const questions = Array.isArray(form.questions) ? form.questions : [];
+  const totalMarks = questions.reduce((sum, question) => sum + (Number(question.marks) || 4), 0);
+  const configuredSections = (form.sections || []).filter((section) => section.name?.trim());
+  const groupedQuestions = configuredSections.length
+    ? [
+        ...configuredSections.map((section) => ({
+          ...section,
+          questions: questions.filter((question) => question.section === section.name),
+        })),
+        {
+          name: 'General',
+          questions: questions.filter((question) => !configuredSections.some((section) => section.name === question.section)),
+        },
+      ].filter((section) => section.questions.length)
+    : [{ name: '', questions }];
+
+  let questionNumber = 0;
+
+  return (
+    <div onMouseDown={(event) => event.target === event.currentTarget && onClose()} className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/70 p-2 backdrop-blur-sm sm:p-5" role="dialog" aria-modal="true" aria-label="Test paper preview">
+      <div className="flex h-[calc(100vh-1rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-white/20 bg-slate-100 shadow-2xl sm:h-[calc(100vh-2.5rem)] sm:rounded-3xl">
+        <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700">
+            <Eye size={19} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-600">Student View Preview</p>
+            <h2 className="truncate text-base font-black text-slate-900 sm:text-lg">{form.title?.trim() || 'Untitled Test'}</h2>
+          </div>
+          <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <button
+              type="button"
+              onClick={() => setViewport('desktop')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${viewport === 'desktop' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500'}`}
+              title="Desktop preview"
+            >
+              <Monitor size={14} /> <span className="hidden sm:inline">Desktop</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewport('mobile')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${viewport === 'mobile' ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500'}`}
+              title="Mobile preview"
+            >
+              <Smartphone size={14} /> <span className="hidden sm:inline">Mobile</span>
+            </button>
+          </div>
+          <button type="button" onClick={onClose} className="grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600" aria-label="Close preview">
+            <X size={18} />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-auto p-3 sm:p-6">
+          <div className={`mx-auto min-h-full overflow-hidden border border-slate-200 bg-white shadow-xl transition-all duration-300 ${viewport === 'mobile' ? 'max-w-[390px] rounded-[28px]' : 'max-w-5xl rounded-2xl'}`}>
+            <div className="border-b border-slate-200 bg-gradient-to-r from-slate-950 via-indigo-950 to-brand-900 px-5 py-6 text-white sm:px-8">
+              <div className="flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+                <div className="min-w-0">
+                  <p className="text-[10px] font-black uppercase tracking-[0.22em] text-indigo-200">Ace2Examz Test Paper</p>
+                  <h3 className="mt-2 text-xl font-black leading-tight sm:text-2xl">{form.title?.trim() || 'Untitled Test'}</h3>
+                  <p className="mt-1 text-xs font-semibold text-indigo-100/80">{form.subject || 'General'}{form.difficulty ? ` · ${form.difficulty}` : ''}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 text-[11px] font-extrabold">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/10 px-3 py-1.5"><Clock3 size={13} /> {Number(form.durationMins) || 0} min</span>
+                  <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{questions.length} Questions</span>
+                  <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1.5">{totalMarks} Marks</span>
+                </div>
+              </div>
+            </div>
+
+            <div className={`${viewport === 'mobile' ? 'p-4' : 'p-5 sm:p-8'} space-y-5`}>
+              {form.instructions?.trim() && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4">
+                  <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">Instructions</p>
+                  <p className="mt-1 whitespace-pre-line text-xs font-medium leading-relaxed text-amber-900">{form.instructions}</p>
+                </div>
+              )}
+
+              {questions.length === 0 ? (
+                <div className="rounded-2xl border-2 border-dashed border-slate-200 px-5 py-16 text-center">
+                  <FileText className="mx-auto text-slate-300" size={34} />
+                  <p className="mt-3 text-sm font-bold text-slate-500">Preview ke liye pehle question add karein.</p>
+                </div>
+              ) : (
+                groupedQuestions.map((section) => (
+                  <section key={section.name || 'all'} className="space-y-4">
+                    {section.name && (
+                      <div className="flex items-center justify-between gap-3 border-b-2 border-slate-900 pb-2">
+                        <h4 className="text-sm font-black uppercase tracking-wide text-slate-900">{section.name}</h4>
+                        {Number(section.attemptAllowed) > 0 && <span className="text-[10px] font-bold text-slate-500">Attempt any {section.attemptAllowed}</span>}
+                      </div>
+                    )}
+                    {section.questions.map((question) => {
+                      questionNumber += 1;
+                      const type = question.type || 'mcq';
+                      const options = (question.options || []).filter((option) => hasVisibleRichText(typeof option === 'string' ? option : option?.text));
+                      return (
+                        <article key={question._tempId || question._id || questionNumber} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+                          <div className="mb-3 flex items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                              <span className="grid h-7 min-w-7 place-items-center rounded-lg bg-slate-900 px-2 text-xs font-black text-white">{questionNumber}</span>
+                              <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">{type === 'msq' ? 'Multiple Select' : type === 'numerical' ? 'Numerical' : 'Single Choice'}</span>
+                            </div>
+                            <span className="shrink-0 rounded-full bg-brand-50 px-2.5 py-1 text-[10px] font-black text-brand-700">+{Number(question.marks) || 4} / {Number(question.negativeMarks) || 0}</span>
+                          </div>
+                          <div className="test-rich-content text-sm font-semibold leading-relaxed text-slate-800" style={{ fontSize: `${Number(question.fontSize) || 16}px` }} dangerouslySetInnerHTML={{ __html: question.question || '<p>Question text not added</p>' }} />
+                          {question.image && <img src={question.image} alt="Question" className="mt-4 max-h-72 max-w-full rounded-xl border border-slate-200 object-contain" />}
+
+                          {type === 'numerical' ? (
+                            <div className="mt-4 rounded-xl border-2 border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-400">Enter numerical response…</div>
+                          ) : (
+                            <div className="mt-4 grid gap-2.5">
+                              {options.map((option, optionIndex) => (
+                                <div key={optionIndex} className="flex min-w-0 items-start gap-3 rounded-xl border-2 border-slate-200 p-3">
+                                  <span className={`grid h-7 w-7 shrink-0 place-items-center border-2 border-slate-300 bg-white text-xs font-black text-slate-500 ${type === 'msq' ? 'rounded-md' : 'rounded-full'}`}>{String.fromCharCode(65 + optionIndex)}</span>
+                                  <div className="test-rich-content min-w-0 flex-1 pt-0.5 text-sm font-medium text-slate-700" dangerouslySetInnerHTML={{ __html: typeof option === 'string' ? option : option.text }} />
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </section>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
   const [open, setOpen] = useState(!q._id);
   const [formulaTarget, setFormulaTarget] = useState(null);
@@ -403,11 +625,13 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
               <FormulaButton onClick={() => openFormulaDialog('question')} />
             </div>
             <EditorDontBox items="Question mein answer hint, option number, ya unnecessary formatting paste mat karein. Clean formula/HTML rakhein so mobile par text break na ho." />
+            <TableEditorHint />
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <SunEditor
                 key={`q-${q._tempId || q._id}`}
                 defaultValue={q.question || ''}
                 getSunEditorInstance={(editor) => registerEditor('question', editor)}
+                onImageUploadBefore={uploadEditorImage}
                 onChange={(c) => {
                   const { idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                   currentOnChange(currentIdx, 'question', c);
@@ -475,6 +699,7 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
                           key={`opt-${q._tempId || q._id}-${oi}`}
                           defaultValue={opt.text || ''}
                           getSunEditorInstance={(editor) => registerEditor(`option-${oi}`, editor)}
+                          onImageUploadBefore={uploadEditorImage}
                           onChange={(c) => {
                             const { q: currentQ, idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                             const opts = [...currentQ.options];
@@ -600,6 +825,7 @@ function QuestionCard({ q, idx, onChange, onDelete, onMove, total, sections }) {
                 key={`exp-${q._tempId || q._id}`}
                 defaultValue={q.explanation || ''}
                 getSunEditorInstance={(editor) => registerEditor('explanation', editor)}
+                onImageUploadBefore={uploadEditorImage}
                 onChange={(c) => {
                   const { idx: currentIdx, onChange: currentOnChange } = stateRef.current;
                   currentOnChange(currentIdx, 'explanation', c);
@@ -661,6 +887,8 @@ export default function AdminTestForm() {
     shuffleQuestions: false,
     shuffleOptions: false,
     resumeOnExit: false,
+    enableCalculator: false,
+    enableWatermark: false,
     pdfUrl: '',
     pdfLabel: 'Question Paper',
     solutionPdfUrl: '',
@@ -676,6 +904,7 @@ export default function AdminTestForm() {
   const [topicInput, setTopicInput] = useState('');
   const [tagInput, setTagInput] = useState('');
   const [allCategories, setAllCategories] = useState([]);
+  const [showPreview, setShowPreview] = useState(false);
 
   useEffect(() => {
     api.get('/categories').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
@@ -719,6 +948,8 @@ export default function AdminTestForm() {
             shuffleQuestions: data.shuffleQuestions || false,
             shuffleOptions: data.shuffleOptions || false,
             resumeOnExit: data.resumeOnExit === true,
+            enableCalculator: data.enableCalculator === true,
+            enableWatermark: data.enableWatermark === true,
             videoSolutionUrl: data.videoSolutionUrl || '',
             isDailyTest: data.isDailyTest === true,
             isFree: false,
@@ -833,6 +1064,15 @@ export default function AdminTestForm() {
   const submit = async (e) => {
     e.preventDefault();
     if (!form.title.trim()) { toast.error('Title is required'); return; }
+    const supportsSchedule = ['live_test', 'test_series'].includes(form.testType);
+    if (form.testType === 'live_test' && (!form.liveStartDate || !form.liveEndDate)) {
+      toast.error('Live Test start and end time are required');
+      return;
+    }
+    if (supportsSchedule && form.liveStartDate && form.liveEndDate && new Date(form.liveEndDate) <= new Date(form.liveStartDate)) {
+      toast.error('Test end time must be after its start time');
+      return;
+    }
 
     // Validate section names
     if (form.sections && form.sections.length > 0) {
@@ -924,8 +1164,8 @@ export default function AdminTestForm() {
         // Keep the optional first-attempt reward. Answer reveal remains restricted
         // to testType === 'daily_target' in the student test runner.
         isDailyTest: form.isDailyTest === true,
-        liveStartDate: form.testType === 'live_test' && form.liveStartDate ? new Date(form.liveStartDate) : null,
-        liveEndDate: form.testType === 'live_test' && form.liveEndDate ? new Date(form.liveEndDate) : null,
+        liveStartDate: supportsSchedule && form.liveStartDate ? new Date(form.liveStartDate) : null,
+        liveEndDate: supportsSchedule && form.liveEndDate ? new Date(form.liveEndDate) : null,
       };
       if (isEdit) {
         await api.put(`/tests/admin/tests/${id}`, payload);
@@ -943,9 +1183,9 @@ export default function AdminTestForm() {
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6 max-w-4xl">
+    <form onSubmit={submit} className="test-bank-form space-y-6 max-w-4xl">
       {/* Header */}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Link to="/admin/tests" className="p-2 rounded-lg hover:bg-slate-100 text-slate-500">
           <ArrowLeft size={18} />
         </Link>
@@ -953,6 +1193,15 @@ export default function AdminTestForm() {
           <h1 className="text-xl font-bold text-slate-800">{isEdit ? 'Edit Test' : duplicateFrom ? 'Duplicate Test' : 'New Test'}</h1>
           <p className="text-sm text-slate-500">Create once, assign to multiple courses or test series</p>
         </div>
+        <button
+          type="button"
+          onClick={() => setShowPreview(true)}
+          className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-sm font-bold text-brand-700 transition hover:border-brand-300 hover:bg-brand-100"
+        >
+          <Eye size={16} />
+          <span className="hidden sm:inline">Preview Test Paper</span>
+          <span className="sm:hidden">Preview</span>
+        </button>
         <button
           type="submit"
           disabled={saving}
@@ -1072,6 +1321,8 @@ export default function AdminTestForm() {
                 { value: 'quiz', label: 'Quiz' },
                 { value: 'live_test', label: 'Live Test' },
                 { value: 'infinite_practice', label: 'Practice Papers' },
+                { value: 'chem_labs', label: 'Chem Labs' },
+                { value: 'vedic_maths', label: 'Vedic Maths' },
               ].map(({ value, label }) => (
                 <button
                   key={value}
@@ -1080,6 +1331,7 @@ export default function AdminTestForm() {
                     setForm((prev) => ({
                       ...prev,
                       testType: value,
+                      subject: value === 'chem_labs' ? 'Chemistry Lab' : value === 'vedic_maths' ? 'Vedic Mathematics' : prev.subject,
                       questions: value === 'infinite_practice'
                         ? prev.questions.slice(0, PRACTICE_PAPER_QUESTION_LIMIT)
                         : prev.questions,
@@ -1097,27 +1349,35 @@ export default function AdminTestForm() {
             </div>
           </div>
 
-          {form.testType === 'live_test' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+          {['live_test', 'test_series'].includes(form.testType) && (
+            <div className="space-y-3 border-t border-slate-100 pt-4">
+              {form.testType === 'test_series' && (
+                <div className="rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3">
+                  <p className="text-xs font-black text-indigo-800">Test Series student release control</p>
+                  <p className="mt-1 text-[11px] font-semibold leading-5 text-indigo-600">Set an opening date to keep this test locked until that time. Leave dates empty for immediate access, or turn off “Published” to hold it manually until you are ready.</p>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="text-xs font-semibold text-slate-500 mb-1 block">LIVE START TIME *</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">{form.testType === 'live_test' ? 'LIVE START TIME *' : 'AVAILABLE FROM (optional)'}</label>
                 <input
                   type="datetime-local"
-                  required
+                  required={form.testType === 'live_test'}
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
                   value={form.liveStartDate || ''}
                   onChange={(e) => set('liveStartDate', e.target.value)}
                 />
               </div>
               <div>
-                <label className="text-xs font-semibold text-slate-500 mb-1 block">LIVE END TIME *</label>
+                <label className="text-xs font-semibold text-slate-500 mb-1 block">{form.testType === 'live_test' ? 'LIVE END TIME *' : 'AVAILABLE UNTIL (optional)'}</label>
                 <input
                   type="datetime-local"
-                  required
+                  required={form.testType === 'live_test'}
                   className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
                   value={form.liveEndDate || ''}
                   onChange={(e) => set('liveEndDate', e.target.value)}
                 />
+              </div>
               </div>
             </div>
           )}
@@ -1356,6 +1616,39 @@ export default function AdminTestForm() {
             <span className="text-sm font-medium text-slate-700">Resume test after exit</span>
           </label>
         </div>
+        <div className="grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <label className={`group flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${form.enableCalculator ? 'border-indigo-300 bg-indigo-50 shadow-sm' : 'border-slate-200 bg-slate-50/60 hover:border-indigo-200'}`}>
+            <input
+              type="checkbox"
+              checked={form.enableCalculator === true}
+              onChange={(e) => set('enableCalculator', e.target.checked)}
+              className="mt-1 h-4 w-4 rounded accent-indigo-600"
+            />
+            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${form.enableCalculator ? 'bg-indigo-600 text-white' : 'bg-white text-slate-400'}`}>
+              <Calculator size={19} />
+            </span>
+            <span>
+              <span className="block text-sm font-black text-slate-800">Enable Calculator</span>
+              <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">Student ko running test ke header mein calculator milega.</span>
+            </span>
+          </label>
+
+          <label className={`group flex cursor-pointer items-start gap-3 rounded-xl border p-4 transition ${form.enableWatermark ? 'border-emerald-300 bg-emerald-50 shadow-sm' : 'border-slate-200 bg-slate-50/60 hover:border-emerald-200'}`}>
+            <input
+              type="checkbox"
+              checked={form.enableWatermark === true}
+              onChange={(e) => set('enableWatermark', e.target.checked)}
+              className="mt-1 h-4 w-4 rounded accent-emerald-600"
+            />
+            <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${form.enableWatermark ? 'bg-emerald-600 text-white' : 'bg-white text-slate-400'}`}>
+              <ShieldCheck size={19} />
+            </span>
+            <span>
+              <span className="block text-sm font-black text-slate-800">Enable Watermark</span>
+              <span className="mt-1 block text-[11px] font-medium leading-4 text-slate-500">Test screen par Ace2Examz logo ka transparent watermark show hoga.</span>
+            </span>
+          </label>
+        </div>
       </div>
 
       {/* Sections Management */}
@@ -1576,6 +1869,13 @@ export default function AdminTestForm() {
           Cancel
         </Link>
         <button
+          type="button"
+          onClick={() => setShowPreview(true)}
+          className="inline-flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-5 py-2.5 text-sm font-bold text-brand-700 transition hover:border-brand-300 hover:bg-brand-100"
+        >
+          <Eye size={16} /> Preview Test Paper
+        </button>
+        <button
           type="submit"
           disabled={saving}
           className="btn-primary flex items-center gap-2 px-6 py-2.5 rounded-xl font-semibold text-sm disabled:opacity-60"
@@ -1584,6 +1884,7 @@ export default function AdminTestForm() {
           {isEdit ? 'Update Test' : 'Create Test'}
         </button>
       </div>
+      {showPreview && <TestPaperPreview form={form} onClose={() => setShowPreview(false)} />}
     </form>
   );
 }

@@ -13,6 +13,7 @@ const bankTransferRequestSchema = new mongoose.Schema(
     // Amounts (INR)
     baseAmount: { type: Number, required: true },
     handlingFee: { type: Number, default: 0 },
+    handlingFeeRate: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true },
 
     // Bank transfer proof

@@ -3,7 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import api from '../api/client.js';
 import toast from 'react-hot-toast';
-import SecureYTPlayer from '../components/SecureYTPlayer.jsx';
+import SecureAceVideo from '../components/SecureAceVideo.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
@@ -23,27 +23,6 @@ const hasStoredTestSession = (testId, userId) => {
 function SecureVideoPlayer({ url, title }) {
   const { user } = useAuth();
 
-  const watermarkText = user 
-    ? `${user.name} | ${user.email} | ${user.phone || ''}` 
-    : 'Guest User | Ace2Examz Preview';
-
-  const renderWatermark = () => (
-    <div className="absolute inset-0 z-20 pointer-events-none select-none flex flex-col justify-around items-center overflow-hidden opacity-[0.12]">
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span className="hidden sm:inline">{watermarkText}</span>
-        <span>{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-    </div>
-  );
-
   if (!url) return (
     <div className="aspect-video bg-slate-900 rounded-xl flex items-center justify-center text-slate-400">
       <div className="text-center">
@@ -53,44 +32,9 @@ function SecureVideoPlayer({ url, title }) {
     </div>
   );
 
-  let playerContent = null;
-
-  const ytMatch = url.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([A-Za-z0-9_-]{11})/
-  );
-  if (ytMatch) {
-    playerContent = (
-      <SecureYTPlayer url={url} title={title} />
-    );
-  } else if (url.includes('mediadelivery.net') || url.includes('bunny.net') || url.includes('bunny')) {
-    playerContent = (
-      <iframe
-        className="w-full h-full"
-        src={url}
-        title={title}
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-      />
-    );
-  } else {
-    playerContent = (
-      <video
-        className="w-full h-full object-contain"
-        controls
-        controlsList="nodownload"
-        onContextMenu={(e) => e.preventDefault()}
-        src={url}
-        title={title}
-      >
-        Your browser does not support video playback.
-      </video>
-    );
-  }
-
   return (
     <div className="relative aspect-video w-full rounded-xl overflow-hidden bg-black select-none">
-      {playerContent}
-      {renderWatermark()}
+      <SecureAceVideo url={url} title={title} user={user} />
     </div>
   );
 }
@@ -244,7 +188,7 @@ function QuestionReview({ question, answer }) {
         {statusStyle.icon}
         <div className="flex-1 min-w-0">
           <div
-            className="text-sm text-slate-700 font-semibold leading-relaxed"
+            className="test-rich-content text-sm text-slate-700 font-semibold leading-relaxed"
             style={getQuestionFontStyle(question)}
             dangerouslySetInnerHTML={{ __html: question.question }}
           />
@@ -305,7 +249,7 @@ function QuestionReview({ question, answer }) {
                     {String.fromCharCode(65 + oi)}
                   </span>
                   <span
-                    className="flex-1 font-medium"
+                    className="test-rich-content min-w-0 flex-1 font-medium"
                     style={getQuestionFontStyle(question)}
                     dangerouslySetInnerHTML={{ __html: optText(opt) }}
                   />
@@ -318,7 +262,7 @@ function QuestionReview({ question, answer }) {
           {question.explanation && (
             <div className="mt-3 p-3.5 bg-blue-50 border border-blue-100 rounded-xl text-xs text-blue-800 leading-relaxed shadow-sm">
               <strong className="font-bold text-blue-900 block mb-0.5">Explanation: </strong>
-              <div dangerouslySetInnerHTML={{ __html: question.explanation }} />
+              <div className="test-rich-content" dangerouslySetInnerHTML={{ __html: question.explanation }} />
             </div>
           )}
           {question.videoSolutionUrl && (

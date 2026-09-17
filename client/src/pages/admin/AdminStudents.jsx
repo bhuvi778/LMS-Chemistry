@@ -7,11 +7,28 @@ import {
   KeyRound, LogOut, Loader2, Users as UsersIcon, User, BookOpen,
   Lock, Copy, RefreshCw, Check, Eye, EyeOff, ExternalLink,
   UserPlus, PlusCircle, Trash2, GraduationCap, ListChecks, Coins, Layers, Flame, Download,
+  Microscope, BrainCircuit, Film,
+  Megaphone,
 } from 'lucide-react';
 import Pagination, { usePaged } from '../../components/Pagination.jsx';
+import VerifiedStudentBadge from '../../components/VerifiedStudentBadge.jsx';
 
 const PAGE_SIZE = 12;
 const PLAN_RANK = { batch: 1, pro: 2, infinity: 3 };
+const ACQUISITION_LABELS = {
+  youtube: 'YouTube',
+  google_search: 'Google Search',
+  instagram: 'Instagram',
+  telegram: 'Telegram',
+  reddit: 'Reddit',
+  friend: 'From a friend',
+  other: 'Other',
+};
+
+const acquisitionLabel = (student = {}) => {
+  if (student.acquisitionSource === 'other' && student.acquisitionSourceOther) return student.acquisitionSourceOther;
+  return ACQUISITION_LABELS[student.acquisitionSource] || '';
+};
 
 const csvCell = (value) => `"${String(value ?? '').replace(/"/g, '""')}"`;
 
@@ -98,7 +115,8 @@ export default function AdminStudents() {
           x.name?.toLowerCase().includes(s) ||
           x.email?.toLowerCase().includes(s) ||
           x.phone?.includes(q) ||
-          x.studentId?.toLowerCase().includes(s)
+          x.studentId?.toLowerCase().includes(s) ||
+          acquisitionLabel(x).toLowerCase().includes(s)
       );
     }
     return result;
@@ -113,7 +131,7 @@ export default function AdminStudents() {
       return;
     }
 
-    const header = ['Name', 'Student ID', 'Email', 'Phone', 'Joined Date', 'Courses', 'Plans', 'Account Status'];
+    const header = ['Name', 'Student ID', 'Email', 'Phone', 'Heard About Us', 'Source Submitted', 'Communication Consent', 'Consent Updated', 'Joined Date', 'Courses', 'Plans', 'Account Status'];
     const rows = filtered.map((student) => {
       const enrollments = student.enrollments || [];
       const courses = [...new Set(enrollments.map((enrollment) => enrollment.course?.title).filter(Boolean))].join('; ');
@@ -123,6 +141,10 @@ export default function AdminStudents() {
         student.studentId,
         student.email,
         student.phone,
+        acquisitionLabel(student),
+        student.acquisitionSourceSubmittedAt ? new Date(student.acquisitionSourceSubmittedAt).toLocaleString('en-IN') : '',
+        student.communicationConsent ? 'Yes' : 'No',
+        student.communicationConsentUpdatedAt ? new Date(student.communicationConsentUpdatedAt).toLocaleString('en-IN') : '',
         student.createdAt ? new Date(student.createdAt).toLocaleDateString('en-IN') : '',
         courses,
         plans,
@@ -408,6 +430,7 @@ function CredRow({ label, value, mono, onCopy, copied }) {
 function StudentCard({ s, onOpen }) {
   const enrollCount = s.enrollments?.length || 0;
   const tsCount = s.testSeriesEnrollments?.length || 0;
+  const skillCount = s.skillCourseEnrollments?.length || 0;
   const has2FA = s.twoFactorEnabled;
   return (
     <button
@@ -422,13 +445,14 @@ function StudentCard({ s, onOpen }) {
           <div className="flex items-center gap-1.5 flex-wrap">
             <h3 className="font-bold text-slate-900 truncate">{s.name}</h3>
             {has2FA && <span title="2FA enabled" className="text-emerald-600"><ShieldCheck size={14} /></span>}
-            {s.isActive === false && (
-              <span className="bg-rose-100 text-rose-700 text-[9px] font-bold px-1.5 py-0.5 rounded uppercase tracking-wider">
-                Inactive
-              </span>
-            )}
+            {s.verifiedStudent && <VerifiedStudentBadge size={15} />}
+            <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${s.isActive === false ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}`}>
+              <i className={`h-1.5 w-1.5 rounded-full ${s.isActive === false ? 'bg-rose-500' : 'bg-emerald-500'}`} />
+              {s.isActive === false ? (s.inactiveReason === 'inactivity_90_days' ? 'Inactive · 90 days' : 'Inactive') : 'Active'}
+            </span>
           </div>
           <div className="text-[11px] text-slate-500">Joined {new Date(s.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
+          <div className="mt-0.5 text-[10px] text-slate-400">Last access: {s.lastAccessAt ? new Date(s.lastAccessAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Never'}</div>
         </div>
       </div>
 
@@ -471,6 +495,19 @@ function StudentCard({ s, onOpen }) {
           {tsCount > 0 && (
             <span className="chip text-[10px] bg-purple-50 text-purple-700">
               <Layers size={10} className="inline mr-1" /> {tsCount} test series
+            </span>
+          )}
+          {skillCount > 0 && (
+            <span className="chip text-[10px] bg-cyan-50 text-cyan-700">
+              <GraduationCap size={10} className="inline mr-1" /> {skillCount} skill course{skillCount !== 1 ? 's' : ''}
+            </span>
+          )}
+          <span className={`chip text-[10px] ${s.communicationConsent ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+            Comms: {s.communicationConsent ? 'Yes' : 'No'}
+          </span>
+          {acquisitionLabel(s) && (
+            <span className="chip bg-indigo-50 text-[10px] text-indigo-700">
+              <Megaphone size={10} className="mr-1 inline" /> {acquisitionLabel(s)}
             </span>
           )}
           {s.enrollments?.filter(e => e.paymentStatus === 'paid' && (!e.validUntil || new Date(e.validUntil) >= new Date())).map((e, idx) => {
@@ -601,11 +638,16 @@ function StudentModal({ id, onClose, onChanged }) {
   const [allSeries, setAllSeries] = useState([]);
   const [seriesSearch, setSeriesSearch] = useState('');
   const [enrollSeriesBusy, setEnrollSeriesBusy] = useState('');
+  const [skillBusy, setSkillBusy] = useState('');
 
   const [showEnrollPower, setShowEnrollPower] = useState(false);
   const [allPowerCourses, setAllPowerCourses] = useState([]);
   const [powerSearch, setPowerSearch] = useState('');
   const [enrollPowerBusy, setEnrollPowerBusy] = useState('');
+  const [showEnrollVod, setShowEnrollVod] = useState(false);
+  const [allVodCourses, setAllVodCourses] = useState([]);
+  const [vodSearch, setVodSearch] = useState('');
+  const [vodBillingCycles, setVodBillingCycles] = useState({});
 
   const enrolledPowerIds = useMemo(
     () => new Set(
@@ -717,6 +759,81 @@ function StudentModal({ id, onClose, onChanged }) {
     }
   };
 
+  const enrolledVodIds = useMemo(
+    () => new Set((data?.enrollments || []).filter((e) => e.course?.isVodCourse).map((e) => String(e.course?._id || e.course))),
+    [data]
+  );
+  const filteredVodCourses = useMemo(() => {
+    const term = vodSearch.toLowerCase();
+    return allVodCourses.filter((course) => !enrolledVodIds.has(String(course._id)) && `${course.title} ${course.category || ''}`.toLowerCase().includes(term));
+  }, [allVodCourses, enrolledVodIds, vodSearch]);
+  const openEnrollVod = () => {
+    if (!allVodCourses.length) api.get('/courses?isVodCourse=true').then((response) => setAllVodCourses(response.data || []));
+    setShowEnrollVod(true);
+  };
+
+  const allotVodCourse = async (course) => {
+    const monthlyPrice = Number(course.vodSubscription?.monthly?.price || 0);
+    const quarterlyPrice = Number(course.vodSubscription?.quarterly?.price || 0);
+    const isPaidVod = !course.isFree && (monthlyPrice > 0 || quarterlyPrice > 0);
+    const billingCycle = isPaidVod ? (vodBillingCycles[course._id] || (monthlyPrice > 0 ? 'monthly' : 'quarterly')) : '';
+    setEnrollBusy(course._id);
+    try {
+      await api.post(`/admin/students/${id}/enroll`, {
+        courseId: course._id,
+        planType: 'batch',
+        billingCycle,
+      });
+      toast.success(`${course.title} allotted${billingCycle ? ` with ${billingCycle} access` : ''}!`);
+      load();
+      onChanged?.();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Could not allot VOD Batch');
+    } finally {
+      setEnrollBusy('');
+    }
+  };
+
+  const skillOptions = [
+    { type: 'chem_labs', title: 'Chem Labs', description: 'Recorded experiments, notes, viva and quizzes', icon: Microscope },
+    { type: 'vedic_maths', title: 'Vedic Maths', description: 'Sutras, quizzes, final evaluation and certificate', icon: BrainCircuit },
+  ];
+
+  const allottedSkillTypes = useMemo(
+    () => new Set((data?.skillCourseEnrollments || []).map((row) => row.courseType)),
+    [data]
+  );
+
+  const allotSkillCourse = async (type) => {
+    setSkillBusy(type);
+    try {
+      await api.post(`/skill-courses/admin/students/${id}/${type}`);
+      toast.success(`${type === 'chem_labs' ? 'Chem Labs' : 'Vedic Maths'} allotted!`);
+      load();
+      onChanged?.();
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Could not allot skill course');
+    } finally {
+      setSkillBusy('');
+    }
+  };
+
+  const removeSkillCourse = async (type) => {
+    const label = type === 'chem_labs' ? 'Chem Labs' : 'Vedic Maths';
+    if (!confirm(`Remove ${label} access? The student's saved progress will be kept.`)) return;
+    setSkillBusy(type);
+    try {
+      await api.delete(`/skill-courses/admin/students/${id}/${type}`);
+      toast.success(`${label} access removed`);
+      load();
+      onChanged?.();
+    } catch (e) {
+      toast.error(e.response?.data?.message || 'Could not remove skill course');
+    } finally {
+      setSkillBusy('');
+    }
+  };
+
   const copy = async (text, key) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -796,8 +913,9 @@ function StudentModal({ id, onClose, onChanged }) {
     }
   };
 
-  const standardEnrollments = useMemo(() => (data?.enrollments || []).filter(e => !e.course?.isPowerCourse), [data]);
+  const standardEnrollments = useMemo(() => (data?.enrollments || []).filter(e => !e.course?.isPowerCourse && !e.course?.isVodCourse), [data]);
   const powerEnrollments = useMemo(() => (data?.enrollments || []).filter(e => e.course?.isPowerCourse), [data]);
+  const vodEnrollments = useMemo(() => (data?.enrollments || []).filter(e => e.course?.isVodCourse), [data]);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
@@ -921,6 +1039,8 @@ function StudentModal({ id, onClose, onChanged }) {
               </div>
               <InfoRow icon={KeyRound} label="Student ID (Username)" value={data.studentId || '—'} mono onCopy={data.studentId ? () => copy(data.studentId, 'sid') : null} copied={copied === 'sid'} />
               <InfoRow icon={Calendar} label="Joined" value={new Date(data.createdAt).toLocaleString('en-IN')} />
+              <InfoRow icon={Mail} label="Communication Consent" value={`${data.communicationConsent ? 'Yes' : 'No'}${data.communicationConsentUpdatedAt ? ` · ${new Date(data.communicationConsentUpdatedAt).toLocaleString('en-IN')}` : ''}`} />
+              <InfoRow icon={Megaphone} label="Heard About Us" value={acquisitionLabel(data) ? `${acquisitionLabel(data)}${data.acquisitionSourceSubmittedAt ? ` · ${new Date(data.acquisitionSourceSubmittedAt).toLocaleString('en-IN')}` : ''}` : 'Not submitted'} />
             </div>
 
             {/* Login credentials box */}
@@ -985,6 +1105,20 @@ function StudentModal({ id, onClose, onChanged }) {
                   {data.board && <div><span className="text-slate-500">Board: </span><span className="font-semibold">{data.board}</span></div>}
                   {data.exams && <div><span className="text-slate-500">Target: </span><span className="font-semibold">{data.exams}</span></div>}
                   {data.language && <div><span className="text-slate-500">Language: </span><span className="font-semibold">{data.language}</span></div>}
+                </div>
+              </div>
+            )}
+
+            {data.skillDetails && Object.values(data.skillDetails).some(Boolean) && (
+              <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4">
+                <h4 className="font-bold text-sm flex items-center gap-2 mb-3"><BrainCircuit size={14} className="text-violet-600" /> Skill Details</h4>
+                <div className="grid sm:grid-cols-2 gap-2 text-xs">
+                  {data.skillDetails.grade && <div><span className="text-slate-500">Class: </span><span className="font-semibold">{data.skillDetails.grade}</span></div>}
+                  {data.skillDetails.board && <div><span className="text-slate-500">Board: </span><span className="font-semibold">{data.skillDetails.board}</span></div>}
+                  {data.skillDetails.skill && <div><span className="text-slate-500">Skill: </span><span className="font-semibold">{data.skillDetails.skill}</span></div>}
+                  {data.skillDetails.language && <div><span className="text-slate-500">Language: </span><span className="font-semibold">{data.skillDetails.language}</span></div>}
+                  {data.skillDetails.state && <div><span className="text-slate-500">State: </span><span className="font-semibold">{data.skillDetails.state}</span></div>}
+                  {data.skillDetails.city && <div><span className="text-slate-500">City: </span><span className="font-semibold">{data.skillDetails.city}</span></div>}
                 </div>
               </div>
             )}
@@ -1291,6 +1425,100 @@ function StudentModal({ id, onClose, onChanged }) {
               ) : (
                 <div className="text-sm text-slate-400 italic">No Power Batch allotted yet.</div>
               )}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-bold text-sm flex items-center gap-2"><Film size={14} className="text-indigo-600" /> Enrolled VOD Batch ({vodEnrollments.length})</h4>
+                <button onClick={openEnrollVod} className="btn-primary text-xs flex items-center gap-1">
+                  <PlusCircle size={13} /> Allot VOD Batch
+                </button>
+              </div>
+              {data.isActive === false && data.inactiveReason === 'inactivity_90_days' && (
+                <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[10px] font-semibold text-amber-800">
+                  Automatically made inactive after 90 days without account access{data.autoDeactivatedAt ? ` on ${new Date(data.autoDeactivatedAt).toLocaleDateString('en-IN')}` : ''}. Turn Account Active on and save to reactivate.
+                </p>
+              )}
+
+              {showEnrollVod && (
+                <div className="mb-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/50 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-indigo-700">Select a VOD Batch to allot</span>
+                    <button onClick={() => { setShowEnrollVod(false); setVodSearch(''); setVodBillingCycles({}); }} className="text-slate-400 hover:text-slate-600"><X size={14} /></button>
+                  </div>
+                  <div className="relative">
+                    <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input value={vodSearch} onChange={(event) => setVodSearch(event.target.value)} placeholder="Search VOD Batch…" className="input w-full !pl-8 !py-1.5 text-xs" />
+                  </div>
+                  <div className="space-y-1 max-h-48 overflow-y-auto">
+                    {filteredVodCourses.map((course) => {
+                      const monthlyPrice = Number(course.vodSubscription?.monthly?.price || 0);
+                      const quarterlyPrice = Number(course.vodSubscription?.quarterly?.price || 0);
+                      const isPaidVod = !course.isFree && (monthlyPrice > 0 || quarterlyPrice > 0);
+                      const selectedCycle = vodBillingCycles[course._id] || (monthlyPrice > 0 ? 'monthly' : 'quarterly');
+                      const selectedPrice = selectedCycle === 'quarterly' ? quarterlyPrice : monthlyPrice;
+                      return <div key={course._id} className="rounded-xl border border-slate-100 bg-white p-3">
+                        <div className="flex items-start gap-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-black text-slate-800">{course.title}</div>
+                            <div className="mt-1 text-[10px] font-semibold text-slate-500">{isPaidVod ? `${selectedCycle === 'quarterly' ? 'Quarterly' : 'Monthly'} access · ₹${selectedPrice.toLocaleString('en-IN')}` : 'Free access'}</div>
+                          </div>
+                          <button disabled={enrollBusy === course._id || (isPaidVod && selectedPrice <= 0)} onClick={() => allotVodCourse(course)} className="btn-primary shrink-0 px-3 py-1.5 text-[11px] disabled:opacity-50">{enrollBusy === course._id ? <Loader2 size={11} className="animate-spin" /> : 'Allot'}</button>
+                        </div>
+                        {isPaidVod && <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-1.5">
+                          {[
+                            { value: 'monthly', label: 'Monthly', price: monthlyPrice },
+                            { value: 'quarterly', label: 'Quarterly', price: quarterlyPrice },
+                          ].map((option) => <button key={option.value} type="button" disabled={option.price <= 0} onClick={() => setVodBillingCycles((current) => ({ ...current, [course._id]: option.value }))} className={`rounded-lg px-2 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40 ${selectedCycle === option.value ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 hover:text-indigo-700'}`}><span className="block text-[9px] font-black uppercase tracking-wide">{option.label}</span><span className="mt-0.5 block text-[10px] font-bold">{option.price > 0 ? `₹${option.price.toLocaleString('en-IN')}` : 'Not set'}</span></button>)}
+                        </div>}
+                      </div>;
+                    })}
+                    {!filteredVodCourses.length && <div className="text-xs text-slate-400 italic text-center py-2">{allVodCourses.length ? 'No unenrolled VOD Batch found' : 'Loading…'}</div>}
+                  </div>
+                </div>
+              )}
+
+              {vodEnrollments.length ? <div className="space-y-2">{vodEnrollments.map((enrollment) => <div key={enrollment._id} className="rounded-xl border border-indigo-100 p-3 flex items-center gap-3 bg-indigo-50/40">
+                <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-indigo-600 text-white"><Film size={17} /></div>
+                <div className="flex-1 min-w-0"><div className="font-semibold text-sm truncate">{enrollment.course?.title || '— deleted VOD Batch —'}</div><div className="text-[11px] text-slate-500">{enrollment.accessMode === 'subscription' ? `${enrollment.subscriptionBillingCycle || 'Monthly'} access · ${enrollment.razorpaySubscriptionId ? `Auto-debit ${enrollment.subscriptionStatus || 'active'}` : 'Admin allotted'}` : 'Free / bundled VOD access'} · Enrolled {new Date(enrollment.createdAt).toLocaleDateString('en-IN')}</div></div>
+                <button disabled={enrollBusy === enrollment._id} onClick={() => removeEnrollment(enrollment)} className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 disabled:opacity-40" title="Remove VOD enrollment">{enrollBusy === enrollment._id ? <Loader2 size={12} className="animate-spin" /> : <Trash2 size={12} />}</button>
+              </div>)}</div> : <div className="text-sm text-slate-400 italic">No VOD Batch allotted yet.</div>}
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="font-bold text-sm flex items-center gap-2"><GraduationCap size={14} className="text-cyan-600" /> Ace Skills ({data.skillCourseEnrollments?.length || 0})</h4>
+                <span className="text-[10px] font-semibold text-slate-400">Allot from this profile</span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {skillOptions.map((option) => {
+                  const allotted = allottedSkillTypes.has(option.type);
+                  const Icon = option.icon;
+                  const enrollment = data.skillCourseEnrollments?.find((row) => row.courseType === option.type);
+                  return (
+                    <div key={option.type} className={`rounded-xl border p-3 ${allotted ? 'border-cyan-200 bg-cyan-50/60' : 'border-slate-200 bg-slate-50'}`}>
+                      <div className="flex items-start gap-3">
+                        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${allotted ? 'bg-cyan-600 text-white' : 'bg-white text-slate-400'}`}><Icon size={18} /></span>
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-sm text-slate-800">{option.title}</div>
+                          <div className="mt-0.5 text-[10px] leading-4 text-slate-500">{option.description}</div>
+                          {allotted && <div className="mt-1 text-[9px] font-bold uppercase tracking-wider text-cyan-700">Allotted {new Date(enrollment?.accessGrantedAt || enrollment?.createdAt).toLocaleDateString('en-IN')}</div>}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={skillBusy === option.type}
+                        onClick={() => allotted ? removeSkillCourse(option.type) : allotSkillCourse(option.type)}
+                        className={`mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-[11px] font-bold transition disabled:opacity-50 ${allotted ? 'border border-rose-200 bg-white text-rose-600 hover:bg-rose-50' : 'bg-cyan-600 text-white hover:bg-cyan-700'}`}
+                      >
+                        {skillBusy === option.type ? <Loader2 size={12} className="animate-spin" /> : allotted ? <Trash2 size={12} /> : <PlusCircle size={12} />}
+                        {allotted ? 'Remove access' : 'Allot course'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-2 text-[10px] font-semibold text-slate-400">Only Vedic Maths includes a final certificate. Chem Labs has no certificate.</p>
             </div>
 
             <div>

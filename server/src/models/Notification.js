@@ -5,7 +5,7 @@ const notificationSchema = new mongoose.Schema(
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     title: { type: String, required: true },
     message: { type: String, default: '' },
-    // 'live_class' | 'enrollment' | 'system' | 'announcement'
+    // 'live_class' | 'enrollment' | 'store_order' | 'store_review' | 'system' | 'announcement'
     type: { type: String, default: 'system' },
     // optional link the user is taken to when clicking
     link: { type: String, default: '' },

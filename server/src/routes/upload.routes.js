@@ -51,7 +51,7 @@ const pdfUpload = multer({
 
 const imageUpload = multer({
   storage: makeStorage('images'),
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5 MB
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 MB
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/')) return cb(null, true);
     cb(new Error('Only image files are allowed'));
@@ -85,7 +85,7 @@ router.post('/pdf', protect, adminOnly, (req, res, next) => {
 router.post('/image', protect, adminOnly, (req, res) => {
   imageUpload.single('file')(req, res, (err) => {
     if (err) {
-      return res.status(400).json({ message: err.message });
+      return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Image must be 10 MB or smaller' : err.message });
     }
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
     const url = `/uploads/images/${req.file.filename}`;
@@ -97,7 +97,7 @@ router.post('/image', protect, adminOnly, (req, res) => {
 router.post('/screenshot', protect, (req, res) => {
   imageUpload.single('file')(req, res, (err) => {
     if (err) {
-      return res.status(400).json({ message: err.message });
+      return res.status(400).json({ message: err.code === 'LIMIT_FILE_SIZE' ? 'Image must be 10 MB or smaller' : err.message });
     }
     if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
     const url = `/uploads/images/${req.file.filename}`;

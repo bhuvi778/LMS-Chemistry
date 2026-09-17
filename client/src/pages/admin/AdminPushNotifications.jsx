@@ -1,13 +1,24 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/client.js';
-import { Bell, Send, Loader2, Users, User, Info, X, Clock, Trash2, RefreshCw, Eye, Sparkles, History, GraduationCap } from 'lucide-react';
+import { Bell, Send, Loader2, Users, User, Info, X, Clock, Trash2, RefreshCw, Eye, Sparkles, History, GraduationCap, Flame, Film, ListChecks, Sigma, FlaskConical, BrainCircuit, Layers3 } from 'lucide-react';
 import toast from 'react-hot-toast';
+
+const PROGRAMME_AUDIENCES = [
+  { value: 'power_batch', label: 'Power Batch', Icon: Flame, tone: 'text-orange-600 bg-orange-50 border-orange-200' },
+  { value: 'vod_batch', label: 'VOD Batch', Icon: Film, tone: 'text-violet-600 bg-violet-50 border-violet-200' },
+  { value: 'test_series', label: 'Test Series', Icon: ListChecks, tone: 'text-blue-600 bg-blue-50 border-blue-200' },
+  { value: 'vedic_math', label: 'Vedic Math', Icon: Sigma, tone: 'text-amber-700 bg-amber-50 border-amber-200' },
+  { value: 'chem_lab', label: 'Chem Lab', Icon: FlaskConical, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
+  { value: 'ai_classroom', label: 'AI Classroom Students', Icon: BrainCircuit, tone: 'text-cyan-700 bg-cyan-50 border-cyan-200' },
+];
+const audienceLabel = (value) => PROGRAMME_AUDIENCES.find((item) => item.value === value)?.label || 'Programme Students';
 
 export default function AdminPushNotifications() {
   const [students, setStudents] = useState([]);
   const [loadingStudents, setLoadingStudents] = useState(false);
   const [sending, setSending] = useState(false);
   const [uploadingImg, setUploadingImg] = useState(false);
+  const [fcmConfigured, setFcmConfigured] = useState(null);
 
   // Lists state
   const [courses, setCourses] = useState([]);
@@ -20,9 +31,10 @@ export default function AdminPushNotifications() {
     message: '',
     link: '',
     image: '',
-    target: 'all', // 'all' | 'specific' | 'course'
+    target: 'all', // 'all' | 'specific' | 'course' | 'audience'
     targetUserIds: [],
     targetCourseId: '',
+    targetAudience: '',
     showBuyButton: false,
     buyCourseId: '',
     showCallButton: false,
@@ -47,6 +59,9 @@ export default function AdminPushNotifications() {
     api.get('/courses?includeUnpublished=true')
       .then(({ data }) => setCourses(data || []))
       .catch(() => {});
+    api.get('/notifications/fcm-status')
+      .then(({ data }) => setFcmConfigured(Boolean(data?.configured)))
+      .catch(() => setFcmConfigured(null));
   }, []);
 
   useEffect(() => {
@@ -98,6 +113,10 @@ export default function AdminPushNotifications() {
       toast.error('Please select a targeted course');
       return;
     }
+    if (form.target === 'audience' && !form.targetAudience) {
+      toast.error('Please select a programme audience');
+      return;
+    }
     if (form.sendLater && !form.scheduledAt) {
       toast.error('Please select a schedule time');
       return;
@@ -106,7 +125,12 @@ export default function AdminPushNotifications() {
     setSending(true);
     try {
       const { data } = await api.post('/notifications/send', form);
-      if (form.sendLater) {
+      setFcmConfigured(data.pushConfigured);
+      if (data.pushConfigured === false) {
+        toast.error(form.sendLater
+          ? 'Scheduled for in-app delivery. Configure Firebase to enable device push.'
+          : `Delivered in-app to ${data.count || 0} students. Configure Firebase to enable device push.`, { duration: 7000 });
+      } else if (form.sendLater) {
         toast.success('Notification successfully scheduled!');
       } else {
         toast.success(`Notification successfully dispatched to ${data.count || 0} students!`);
@@ -119,6 +143,7 @@ export default function AdminPushNotifications() {
         target: 'all',
         targetUserIds: [],
         targetCourseId: '',
+        targetAudience: '',
         showBuyButton: false,
         buyCourseId: '',
         showCallButton: false,
@@ -156,6 +181,7 @@ export default function AdminPushNotifications() {
       target: campaign.target || 'all',
       targetUserIds: campaign.targetUserIds || [],
       targetCourseId: campaign.targetCourseId?._id || campaign.targetCourseId || '',
+      targetAudience: campaign.targetAudience || '',
       showBuyButton: !!campaign.showBuyButton,
       buyCourseId: campaign.buyCourseId?._id || campaign.buyCourseId || '',
       showCallButton: !!campaign.showCallButton,
@@ -217,16 +243,17 @@ export default function AdminPushNotifications() {
               <li>Add an optional banner image to be displayed within the push notification payload.</li>
             </ul>
           </div>
+          {fcmConfigured === false && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs leading-5 text-amber-800"><strong className="block font-black">Device push setup pending</strong>In-app notifications are working. Add Firebase service-account credentials on the server to enable background device push.</div>}
         </div>
 
         {/* Form Column */}
         <form onSubmit={handleSubmit} className="md:col-span-2 card p-6 bg-white border border-slate-100 shadow-soft space-y-5">
           <div>
             <label className="label">Audience Target <span className="text-red-500">*</span></label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-1">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
               <button
                 type="button"
-                onClick={() => setForm((p) => ({ ...p, target: 'all', targetUserIds: [], targetCourseId: '' }))}
+                onClick={() => setForm((p) => ({ ...p, target: 'all', targetUserIds: [], targetCourseId: '', targetAudience: '' }))}
                 className={`py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition ${
                   form.target === 'all'
                     ? 'bg-brand-50 border-brand-300 text-brand-700'
@@ -237,7 +264,7 @@ export default function AdminPushNotifications() {
               </button>
               <button
                 type="button"
-                onClick={() => setForm((p) => ({ ...p, target: 'specific', targetCourseId: '' }))}
+                onClick={() => setForm((p) => ({ ...p, target: 'specific', targetCourseId: '', targetAudience: '' }))}
                 className={`py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition ${
                   form.target === 'specific'
                     ? 'bg-brand-50 border-brand-300 text-brand-700'
@@ -248,7 +275,7 @@ export default function AdminPushNotifications() {
               </button>
               <button
                 type="button"
-                onClick={() => setForm((p) => ({ ...p, target: 'course', targetUserIds: [] }))}
+                onClick={() => setForm((p) => ({ ...p, target: 'course', targetUserIds: [], targetAudience: '' }))}
                 className={`py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition ${
                   form.target === 'course'
                     ? 'bg-brand-50 border-brand-300 text-brand-700'
@@ -257,8 +284,34 @@ export default function AdminPushNotifications() {
               >
                 <GraduationCap size={16} /> Course Students
               </button>
+              <button
+                type="button"
+                onClick={() => setForm((p) => ({ ...p, target: 'audience', targetUserIds: [], targetCourseId: '' }))}
+                className={`py-3 px-4 rounded-xl border font-bold text-xs flex items-center justify-center gap-2 transition ${
+                  form.target === 'audience'
+                    ? 'bg-brand-50 border-brand-300 text-brand-700'
+                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Layers3 size={16} /> Programme Students
+              </button>
             </div>
           </div>
+
+          {form.target === 'audience' && (
+            <div className="space-y-3 rounded-xl border border-brand-100 bg-gradient-to-br from-brand-50/70 to-violet-50/50 p-4 animate-in fade-in duration-200">
+              <div>
+                <label className="label font-bold text-slate-700">Choose student programme <span className="text-red-500">*</span></label>
+                <p className="mt-1 text-[10px] font-medium text-slate-500">Only students with a current enrollment or active access in the selected programme will receive it.</p>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {PROGRAMME_AUDIENCES.map(({ value, label, Icon, tone }) => {
+                  const selected = form.targetAudience === value;
+                  return <button key={value} type="button" onClick={() => setForm((p) => ({ ...p, targetAudience: value }))} className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-xs font-black transition ${selected ? `${tone} ring-2 ring-brand-200` : 'border-slate-200 bg-white text-slate-600 hover:border-brand-200 hover:bg-white'}`}><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${selected ? 'bg-white/70' : 'bg-slate-50'}`}><Icon size={16} /></span>{label}{selected && <span className="ml-auto text-brand-600">✓</span>}</button>;
+                })}
+              </div>
+            </div>
+          )}
 
           {form.target === 'course' && (
             <div className="space-y-2 bg-slate-50 p-4 rounded-xl border border-slate-100 animate-in fade-in duration-200">
@@ -641,9 +694,11 @@ export default function AdminPushNotifications() {
                           <div>
                             <span className="text-slate-400">Audience:</span>{' '}
                             <span className="font-bold text-slate-750 uppercase">
-                              {c.target === 'course' 
+                              {c.target === 'course'
                                 ? `Course: ${c.targetCourseId?.title || 'Selected Course'}`
-                                : c.target}
+                                : c.target === 'audience'
+                                  ? audienceLabel(c.targetAudience)
+                                  : c.target}
                             </span>
                           </div>
                           <div>

@@ -19,6 +19,10 @@ const isPowerBatchCourse = (course = {}) => {
   return (hasPowerType && hasDailyPlan && hasPowerDuration) || (legacyPowerPlanShape && (hasPowerDuration || hasDailyPlan));
 };
 
+const isStandardCourse = (course = {}) => (
+  Boolean(course) && course.isVodCourse !== true && !isPowerBatchCourse(course)
+);
+
 export const getActiveCountdowns = asyncHandler(async (req, res) => {
   if (req.user.role === 'admin') {
     const list = await ExamCountdown.find({ isActive: true }).sort({ examDate: 1 });
@@ -29,13 +33,13 @@ export const getActiveCountdowns = asyncHandler(async (req, res) => {
     student: req.user._id,
     paymentStatus: 'paid',
     planType: { $in: ['batch', 'pro', 'infinity'] }
-  }).populate('course', 'category categories isPowerCourse plans powerCourseType powerCourseDuration dailyPlan');
+  }).populate('course', 'category categories isPowerCourse isVodCourse plans powerCourseType powerCourseDuration dailyPlan');
 
   if (enrollments.length === 0) {
     return res.json([]);
   }
 
-  const validEnrollments = enrollments.filter((enrollment) => !isPowerBatchCourse(enrollment.course));
+  const validEnrollments = enrollments.filter((enrollment) => isStandardCourse(enrollment.course));
   if (validEnrollments.length === 0) {
     return res.json([]);
   }

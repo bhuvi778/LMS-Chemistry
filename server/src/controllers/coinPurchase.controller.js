@@ -4,10 +4,11 @@ import crypto from 'crypto';
 import CoinPurchaseRequest from '../models/CoinPurchaseRequest.js';
 import User from '../models/User.js';
 import { generateInvoicePDF } from '../services/invoice.js';
+import { calculateInternetHandling } from '../utils/pricing.js';
 
 const getCoinPurchaseBreakdown = (coins) => {
   const paidCoins = Number(coins);
-  const bonusCoins = paidCoins === 500 ? 50 : paidCoins === 1000 ? 80 : 0;
+  const bonusCoins = paidCoins === 500 ? 30 : paidCoins === 1000 ? 80 : 0;
   return {
     paidCoins,
     bonusCoins,
@@ -40,10 +41,15 @@ export const submitCoinPurchase = asyncHandler(async (req, res) => {
     throw new Error('Coins and amount must be positive numbers');
   }
 
+  const pricing = calculateInternetHandling(Number(coinsRequested));
   const doc = await CoinPurchaseRequest.create({
     student: req.user._id,
     coinsRequested: Number(coinsRequested),
-    amountPaid: Number(amountPaid),
+    amountPaid: pricing.totalAmount,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
+    totalAmount: pricing.totalAmount,
     studentName: studentName || req.user.name,
     studentPhone: studentPhone || req.user.phone || '',
     studentEmail: studentEmail || req.user.email || '',
@@ -191,7 +197,8 @@ export const createCoinRazorpayOrder = asyncHandler(async (req, res) => {
   }
 
   const razorpay = new Razorpay({ key_id: keyId, key_secret: keySecret });
-  const amountPaise = paidCoins * 100; // 1 coin = ₹1 = 100 paise
+  const pricing = calculateInternetHandling(paidCoins);
+  const amountPaise = Math.round(pricing.totalAmount * 100); // 1 paid coin = ₹1, plus handling
 
   const order = await razorpay.orders.create({
     amount: amountPaise,
@@ -202,13 +209,19 @@ export const createCoinRazorpayOrder = asyncHandler(async (req, res) => {
       coinsPaid: String(paidCoins),
       bonusCoins: String(bonusCoins),
       coinsToCredit: String(coinsToCredit),
+      baseAmount: String(pricing.baseAmount),
+      handlingFee: String(pricing.handlingFee),
     },
   });
 
   await CoinPurchaseRequest.create({
     student: req.user._id,
     coinsRequested: coinsToCredit,
-    amountPaid: paidCoins,
+    amountPaid: pricing.totalAmount,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
+    totalAmount: pricing.totalAmount,
     studentName: req.user.name || 'Student',
     studentPhone: req.user.phone || 'N/A',
     studentEmail: req.user.email || 'N/A',
@@ -230,6 +243,10 @@ export const createCoinRazorpayOrder = asyncHandler(async (req, res) => {
     coins: coinsToCredit,
     paidCoins,
     bonusCoins,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
+    totalAmount: pricing.totalAmount,
     prefill: {
       name: req.user.name || '',
       email: req.user.email || '',
@@ -297,10 +314,14 @@ export const verifyCoinRazorpayPayment = asyncHandler(async (req, res) => {
     throw new Error('Payment order does not belong to this account');
   }
 
-  const paidCoinsFromOrder = Number(order?.notes?.coinsPaid || Number(order?.amount || 0) / 100);
+  const hasFeeMetadata = order?.notes?.coinsPaid !== undefined;
+  const paidCoinsFromOrder = Number(hasFeeMetadata ? order.notes.coinsPaid : Number(order?.amount || 0) / 100);
   const { paidCoins, bonusCoins, coinsToCredit } = getCoinPurchaseBreakdown(paidCoinsFromOrder);
+  const pricing = hasFeeMetadata
+    ? calculateInternetHandling(paidCoins)
+    : { baseAmount: paidCoins, handlingFee: 0, handlingFeeRate: 0, totalAmount: paidCoins };
 
-  if (!Number.isFinite(paidCoins) || paidCoins < 50 || Number(order?.amount) !== paidCoins * 100) {
+  if (!Number.isFinite(paidCoins) || paidCoins < 50 || Number(order?.amount) !== Math.round(pricing.totalAmount * 100)) {
     res.status(400);
     throw new Error('Payment amount could not be verified');
   }
@@ -331,7 +352,11 @@ export const verifyCoinRazorpayPayment = asyncHandler(async (req, res) => {
 
   const purchaseUpdate = {
     coinsRequested: coinsToCredit,
-    amountPaid: paidCoins,
+    amountPaid: pricing.totalAmount,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
+    totalAmount: pricing.totalAmount,
     studentName: req.user.name || 'Student',
     studentPhone: req.user.phone || 'N/A',
     studentEmail: req.user.email || 'N/A',
@@ -395,9 +420,11 @@ export const downloadCoinPurchaseInvoice = asyncHandler(async (req, res) => {
     studentId: student?.studentId || '',
     itemName: `${purchase.coinsRequested} Ace Coins${bonusCoins ? ` (${paidCoins} paid + ${bonusCoins} bonus)` : ''}`,
     itemType: 'coin_purchase',
-    originalAmount: paidCoins,
+    originalAmount: purchase.baseAmount || paidCoins,
     discountAmount: 0,
-    finalAmount: purchase.amountPaid || paidCoins,
+    handlingFee: purchase.handlingFee || 0,
+    handlingFeeRate: purchase.handlingFeeRate || 0,
+    finalAmount: purchase.totalAmount || purchase.amountPaid || paidCoins,
     razorpayPaymentId: purchase.razorpayPaymentId || purchase.referenceNumber || 'ADMIN-APPROVED',
     couponCode: '',
   });

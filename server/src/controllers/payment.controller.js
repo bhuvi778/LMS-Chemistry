@@ -12,6 +12,7 @@ import BankTransferRequest from '../models/BankTransferRequest.js';
 import CoinRedemption from '../models/CoinRedemption.js';
 import { generateInvoicePDF } from '../services/invoice.js';
 import { sendEnrollmentEmail, sendPaymentReceiptEmail, sendPlanUpgradeEmail, sendValidityExtensionEmail } from '../services/email.js';
+import { calculateInternetHandling } from '../utils/pricing.js';
 
 const calculateValidityEndDate = (validitySystem) => {
   if (!validitySystem || validitySystem.type === 'lifetime') return null;
@@ -51,13 +52,13 @@ const getCoinRedemptionMinimum = (item, isCourse) => {
 
 const getCoinRedemptionLabel = (item, isCourse) => {
   if (!isCourse) return 'test series';
-  return item?.isPowerCourse ? 'Power Batch' : 'course';
+  return item?.isPowerCourse ? 'Power Batch' : item?.isVodCourse ? 'VOD Batch' : 'course';
 };
 
 // ─── Coupon validation helper ─────────────────────────────────────────────────
 // Supports new discountCoupons array; falls back to legacy discountCoupon object.
 // Checks global maxUses and per-user maxUsesPerUser limits.
-const findAndValidateCoupon = async (item, couponCode, basePrice, userId) => {
+export const findAndValidateCoupon = async (item, couponCode, basePrice, userId) => {
   const priceToUse = basePrice !== undefined ? basePrice : item.price;
   const normalized = couponCode.trim().toUpperCase();
 
@@ -118,7 +119,7 @@ const findAndValidateCoupon = async (item, couponCode, basePrice, userId) => {
   return { valid: true, discountAmount };
 };
 
-const hasUsedCourseCoupon = async (courseId, userId) => {
+export const hasUsedCourseCoupon = async (courseId, userId) => {
   const used = await Payment.exists({
     student: userId,
     course: courseId,
@@ -202,6 +203,11 @@ export const createOrder = asyncHandler(async (req, res) => {
   if (isCourse) {
     item = await Course.findById(courseId);
     if (!item) { res.status(404); throw new Error('Course not found'); }
+    if (item.isVodCourse) planType = 'batch';
+    if (item.isVodCourse && !item.isFree) {
+      res.status(400);
+      throw new Error('Paid VOD access must be purchased through Monthly or Quarterly subscription checkout');
+    }
     if (item.isAdmissionClosed) {
       res.status(400);
       throw new Error('This batch admission has been closed.');
@@ -253,14 +259,13 @@ export const createOrder = asyncHandler(async (req, res) => {
   if (req.body.isExtension) {
     originalAmount = item.extendValidityPrice || 0;
   } else if (isCourse) {
-    if (item.isPowerCourse) {
+    if (item.isPowerCourse || item.isVodCourse) {
       originalAmount = item.price || 0;
+    } else if (item.plans?.[planType]?.enabled === false) {
+      res.status(400);
+      throw new Error(`The selected plan "${planType}" is not enabled for this course`);
     } else if (item.plans && item.plans[planType] && item.plans[planType].price > 0) {
       const pConfig = item.plans[planType];
-      if (!pConfig.enabled) {
-        res.status(400);
-        throw new Error(`The selected plan "${planType}" is not enabled for this course`);
-      }
       originalAmount = pConfig.price;
     } else {
       // Fallback
@@ -415,6 +420,9 @@ export const createOrder = asyncHandler(async (req, res) => {
         razorpayOrderId: `FREE_${Date.now()}_${itemId}`.substring(0, 80),
         amount: 0,
         originalAmount,
+        baseAmount: 0,
+        handlingFee: 0,
+        handlingFeeRate: 0.03,
         couponCode: appliedCoupon,
         discountAmount,
         coinsRedeemed,
@@ -451,8 +459,8 @@ export const createOrder = asyncHandler(async (req, res) => {
     return res.status(201).json({ free: true, enrollment });
   }
 
-  const gatewayFee = 0;
-  const chargeAmount = Math.round(finalAmount * 100) / 100;
+  const pricing = calculateInternetHandling(finalAmount);
+  const chargeAmount = pricing.totalAmount;
 
   // Create Razorpay order (amount in paise, 1 INR = 100 paise)
   const razorpay = getRazorpay();
@@ -466,6 +474,8 @@ export const createOrder = asyncHandler(async (req, res) => {
       itemType,
       itemId: itemId.toString(),
       itemName: item.title,
+      baseAmount: String(pricing.baseAmount),
+      handlingFee: String(pricing.handlingFee),
     },
   });
 
@@ -478,6 +488,9 @@ export const createOrder = asyncHandler(async (req, res) => {
     razorpayOrderId: razorpayOrder.id,
     amount: chargeAmount,
     originalAmount,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
     couponCode: appliedCoupon,
     discountAmount,
     coinsRedeemed,
@@ -493,8 +506,9 @@ export const createOrder = asyncHandler(async (req, res) => {
     currency: razorpayOrder.currency,
     keyId: process.env.RAZORPAY_KEY_ID,
     paymentDbId: payment._id,
-    baseAmount: finalAmount,
-    gatewayFee,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
     totalAmount: chargeAmount,
     prefill: {
       name: req.user.name,
@@ -674,6 +688,9 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       itemType: payment.itemType,
       originalAmount: payment.originalAmount,
       discountAmount: payment.discountAmount,
+      coinDiscount: payment.coinDiscount,
+      handlingFee: payment.handlingFee,
+      handlingFeeRate: payment.handlingFeeRate,
       finalAmount: payment.amount,
       razorpayPaymentId,
       couponCode: payment.couponCode,
@@ -700,6 +717,9 @@ export const verifyPayment = asyncHandler(async (req, res) => {
       itemType: payment.itemType,
       originalAmount: payment.originalAmount,
       discountAmount: payment.discountAmount,
+      coinDiscount: payment.coinDiscount,
+      handlingFee: payment.handlingFee,
+      handlingFeeRate: payment.handlingFeeRate,
       finalAmount: payment.amount,
       razorpayPaymentId,
       couponCode: payment.couponCode,
@@ -711,7 +731,7 @@ export const verifyPayment = asyncHandler(async (req, res) => {
 
 // ─── POST /api/payment/validate-coupon ───────────────────────────────────────
 export const validateCoupon = asyncHandler(async (req, res) => {
-  const { courseId, testSeriesId, couponCode, planType } = req.body;
+  const { courseId, testSeriesId, couponCode, planType, billingCycle } = req.body;
   const userId = req.user?._id;
   if ((!courseId && !testSeriesId) || !couponCode) {
     res.status(400); throw new Error('courseId or testSeriesId, and couponCode are required');
@@ -735,7 +755,15 @@ export const validateCoupon = asyncHandler(async (req, res) => {
   let originalAmount = 0;
   if (courseId) {
     const pType = planType || 'batch';
-    if (item.isPowerCourse) {
+    if (item.isVodCourse) {
+      const cycle = ['monthly', 'quarterly'].includes(billingCycle) ? billingCycle : 'monthly';
+      const option = item.vodSubscription?.[cycle];
+      if (item.isFree || item.vodSubscription?.enabled === false || option?.enabled === false || Number(option?.price) <= 0) {
+        res.status(400);
+        throw new Error(`${cycle === 'quarterly' ? 'Quarterly' : 'Monthly'} VOD subscription is not available`);
+      }
+      originalAmount = Number(option.price);
+    } else if (item.isPowerCourse) {
       originalAmount = item.price || 0;
     } else if (item.plans && item.plans[pType] && item.plans[pType].price > 0) {
       originalAmount = item.plans[pType].price;
@@ -747,7 +775,7 @@ export const validateCoupon = asyncHandler(async (req, res) => {
 
     if (userId) {
       const existing = await Enrollment.findOne({ student: userId, course: courseId });
-      if (existing) {
+      if (existing && !item.isVodCourse) {
         const planOrder = { batch: 1, pro: 2, infinity: 3 };
         if (planOrder[pType] <= planOrder[existing.planType]) {
           res.status(400);
@@ -769,12 +797,17 @@ export const validateCoupon = asyncHandler(async (req, res) => {
   const result = await findAndValidateCoupon(item, couponCode, originalAmount, userId);
   if (!result.valid) { res.status(400); throw new Error(result.error || 'Invalid or inactive coupon code'); }
 
+  const pricing = calculateInternetHandling(originalAmount - result.discountAmount);
   res.json({
     valid: true,
     couponCode: couponCode.trim().toUpperCase(),
     originalAmount,
     discountAmount: result.discountAmount,
-    finalAmount: Math.round((originalAmount - result.discountAmount) * 100) / 100,
+    finalAmount: pricing.baseAmount,
+    baseAmount: pricing.baseAmount,
+    handlingFee: pricing.handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
+    totalAmount: pricing.totalAmount,
   });
 });
 
@@ -818,11 +851,21 @@ export const mySeriesEnrollments = asyncHandler(async (req, res) => {
   res.json(list);
 });
 
+// ─── GET /api/payment/me ─────────────────────────────────────────────────────
+export const myPayments = asyncHandler(async (req, res) => {
+  const payments = await Payment.find({ student: req.user._id, status: 'paid' })
+    .populate('course', 'title thumbnail isPowerCourse isVodCourse')
+    .populate('testSeries', 'title thumbnail')
+    .sort({ createdAt: -1 })
+    .lean();
+  res.json(payments);
+});
+
 // ─── ADMIN: GET /api/payment/admin/all ───────────────────────────────────────
 export const adminListPayments = asyncHandler(async (_req, res) => {
   const payments = await Payment.find()
     .populate('student', 'name email studentId')
-    .populate('course', 'title price isPowerCourse powerCourseType')
+    .populate('course', 'title price isPowerCourse isVodCourse powerCourseType')
     .populate('testSeries', 'title price')
     .sort({ createdAt: -1 })
     .limit(500);
@@ -841,13 +884,13 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
   // 1. Try to find in Payment using _id or razorpayPaymentId
   if (mongoose.isValidObjectId(paymentIdParam)) {
     payment = await Payment.findOne({ _id: paymentIdParam, student: req.user._id, status: 'paid' })
-      .populate('course', 'title')
+      .populate('course', 'title isPowerCourse isVodCourse')
       .populate('testSeries', 'title');
   }
 
   if (!payment) {
     payment = await Payment.findOne({ razorpayPaymentId: paymentIdParam, student: req.user._id, status: 'paid' })
-      .populate('course', 'title')
+      .populate('course', 'title isPowerCourse isVodCourse')
       .populate('testSeries', 'title');
   }
 
@@ -860,7 +903,7 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
       student: req.user._id,
       paymentStatus: 'paid',
       $or: enrollmentOr,
-    }).populate('course', 'title price plans isPowerCourse');
+    }).populate('course', 'title price plans isPowerCourse isVodCourse');
 
     if (!enrollment) {
       seriesEnrollment = await TestSeriesEnrollment.findOne({
@@ -894,16 +937,25 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
   let pdfBuffer;
   if (payment) {
     const itemDoc = payment.course || payment.testSeries;
+    const invoiceItemName = itemDoc?.title || payment.skillSectionTitle || payment.skillModuleTitle || 'Purchased Item';
+    const invoiceItemType = payment.course?.isPowerCourse
+      ? 'power_course'
+      : payment.course?.isVodCourse
+        ? 'vod_batch'
+        : payment.itemType;
     pdfBuffer = await generateInvoicePDF({
       invoiceNumber: payment.invoiceNumber || `ACE-${payment._id.toString().slice(-8).toUpperCase()}`,
       invoiceDate: payment.invoiceGeneratedAt || payment.updatedAt,
       studentName: student.name,
       studentEmail: student.email,
       studentId: student.studentId || '',
-      itemName: itemDoc?.title || 'Course',
-      itemType: payment.itemType,
+      itemName: invoiceItemName,
+      itemType: invoiceItemType,
       originalAmount: payment.originalAmount || payment.amount,
       discountAmount: payment.discountAmount || 0,
+      coinDiscount: payment.coinDiscount || 0,
+      handlingFee: payment.handlingFee || 0,
+      handlingFeeRate: payment.handlingFeeRate || 0,
       finalAmount: payment.amount,
       razorpayPaymentId: payment.razorpayPaymentId || 'N/A',
       couponCode: payment.couponCode,
@@ -929,7 +981,7 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
       studentEmail: student.email,
       studentId: student.studentId || '',
       itemName: course?.title || 'Course',
-      itemType: course?.isPowerCourse ? 'power_course' : 'course',
+      itemType: course?.isPowerCourse ? 'power_course' : course?.isVodCourse ? 'vod_batch' : 'course',
       originalAmount,
       discountAmount,
       finalAmount,
@@ -966,8 +1018,11 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
       studentId: student.studentId || '',
       itemName: itemDoc?.title || 'Course',
       itemType: bankRequest.itemType,
-      originalAmount: bankRequest.baseAmount,
-      discountAmount: bankRequest.coinDiscount || 0,
+      originalAmount: bankRequest.baseAmount + (bankRequest.coinDiscount || 0),
+      discountAmount: 0,
+      coinDiscount: bankRequest.coinDiscount || 0,
+      handlingFee: bankRequest.handlingFee || 0,
+      handlingFeeRate: bankRequest.handlingFee > 0 ? 0.03 : 0,
       finalAmount: bankRequest.totalAmount,
       razorpayPaymentId: bankRequest.referenceNumber || 'BANK-TRANSFER',
       couponCode: '',

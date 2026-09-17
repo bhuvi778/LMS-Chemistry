@@ -18,6 +18,7 @@ import {
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext.jsx';
+import SecureYTPlayer from '../../components/SecureYTPlayer.jsx';
 
 function getYouTubeId(url = '') {
   const match = String(url).match(
@@ -190,14 +191,7 @@ export default function YtLectures() {
         <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
           <div className="aspect-video w-full bg-black">
             {getYouTubeEmbedUrl(activeLecture.youtubeUrl, true) ? (
-              <iframe
-                key={activeLecture._id}
-                className="h-full w-full"
-                src={getYouTubeEmbedUrl(activeLecture.youtubeUrl, true)}
-                title={activeLecture.title || 'YT Lecture'}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                allowFullScreen
-              />
+              <SecureYTPlayer key={activeLecture._id} url={activeLecture.youtubeUrl} title={activeLecture.title || 'YT Lecture'} watermarkText={`ACE2EXAMZ · ${user?.name || 'Student'} · ${user?.studentId || user?.email || 'AUTHENTICATED'}`} />
             ) : (
               <div className="flex h-full items-center justify-center p-6 text-center text-slate-300">This YouTube link is not available.</div>
             )}

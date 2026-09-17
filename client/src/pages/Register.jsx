@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
-import { Atom, Mail, Lock, User, Phone, Loader2, Users } from 'lucide-react';
+import { Mail, Lock, User, Loader2, Users } from 'lucide-react';
 import GoogleLoginButton from '../components/GoogleLoginButton.jsx';
 
 export default function Register() {
@@ -14,7 +14,6 @@ export default function Register() {
     referralCode: searchParams.get('ref') ? `REF-${searchParams.get('ref')}` : '',
   });
   const [emailOtp, setEmailOtp] = useState('');
-  const [whatsappOtp, setWhatsappOtp] = useState('');
 
   const submit = async (e) => {
     e.preventDefault();
@@ -23,7 +22,13 @@ export default function Register() {
       return;
     }
     try {
-      const res = await register(form);
+      const res = await register({
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        password: form.password,
+        referralCode: form.referralCode,
+      });
       if (res?.requiresVerification) {
         toast.success('Verification code sent to your email');
       } else {
@@ -40,11 +45,11 @@ export default function Register() {
 
   const submitVerification = async (e) => {
     e.preventDefault();
-    if (emailOtp.length !== 6 || whatsappOtp.length !== 6) {
-      return toast.error('Please enter the 6-digit verification codes for both Email and WhatsApp');
+    if (emailOtp.length !== 6) {
+      return toast.error('Please enter the 6-digit email verification code');
     }
     try {
-      const u = await verifyEmail(emailOtp, whatsappOtp);
+      const u = await verifyEmail(emailOtp);
       toast.success(`Welcome, ${u.name}! Your Student ID: ${u.studentId}`);
       if ('Notification' in window) {
         Notification.requestPermission().catch(() => {});
@@ -53,7 +58,6 @@ export default function Register() {
     } catch (err) {
       toast.error(err.message);
       setEmailOtp('');
-      setWhatsappOtp('');
     }
   };
 
@@ -71,7 +75,7 @@ export default function Register() {
               Verification Required
             </h2>
             <p className="mt-4 text-white/80">
-              For your security, we require verification of both your Email address and WhatsApp number to create your account.
+              Verify your email, then your dashboard will open immediately. WhatsApp verification can be completed there.
             </p>
           </div>
           <div className="absolute -top-24 -left-24 w-96 h-96 bg-white/10 rounded-full blur-3xl" />
@@ -80,12 +84,12 @@ export default function Register() {
           <form onSubmit={submitVerification} className="w-full max-w-md space-y-6">
             <div>
               <h1 className="font-display text-3xl font-extrabold">Verify Account</h1>
-              <p className="text-slate-500 mt-1">Both email and WhatsApp verification are mandatory.</p>
+              <p className="text-slate-500 mt-1">Enter the code sent to your email to open your dashboard.</p>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label className="label">1. Email Verification Code</label>
+                <label className="label">Email Verification Code</label>
                 <input
                   type="text"
                   inputMode="numeric"
@@ -101,31 +105,16 @@ export default function Register() {
                 <p className="text-[10px] text-slate-400 mt-1">We sent a 6-digit code to: <b>{pendingVerification.email}</b></p>
               </div>
 
-              <div>
-                <label className="label">2. WhatsApp Verification Code</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  pattern="\d{6}"
-                  required
-                  className="input text-center text-xl tracking-[0.5em] font-bold"
-                  value={whatsappOtp}
-                  onChange={(e) => setWhatsappOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="000000"
-                />
-                <p className="text-[10px] text-slate-400 mt-1">We sent a 6-digit code to WhatsApp: <b>{pendingVerification.phone}</b></p>
-              </div>
             </div>
 
             <div>
               <button disabled={loading} className="btn-primary w-full justify-center">
                 {loading && <Loader2 className="animate-spin" size={16} />}
-                Verify & Create Account
+                Verify & Open Dashboard
               </button>
               <button
                 type="button"
-                onClick={() => { cancelVerification(); setEmailOtp(''); setWhatsappOtp(''); }}
+                onClick={() => { cancelVerification(); setEmailOtp(''); }}
                 className="w-full mt-3 flex items-center justify-center gap-1.5 text-sm text-slate-500 hover:text-slate-700"
               >
                 Cancel — back to register
@@ -223,6 +212,7 @@ export default function Register() {
               />
             </div>
           </div>
+
           <div className="mt-4">
             <label className="label">Referral Code <span className="text-slate-400 font-normal">(optional)</span></label>
             <div className="relative">

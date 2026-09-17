@@ -283,7 +283,7 @@ export default function AdminSession() {
       const res = await api.get('/ace-track/mentorship');
       setBookings(res.data);
     } catch (error) {
-      toast.error('Failed to load 1:1 session requests');
+      toast.error('Failed to load 1:1 Mentorship requests');
       console.error(error);
     } finally {
       setLoading(false);
@@ -462,7 +462,7 @@ export default function AdminSession() {
         <div className="space-y-6">
           <div className="flex flex-col gap-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <h3 className="text-xs font-black text-slate-850">1:1 Session Slots Configuration</h3>
+              <h3 className="text-xs font-black text-slate-850">1:1 Mentorship Slots Configuration</h3>
               <p className="text-[10px] text-slate-400">Set active booking dates & slots globally, or override them per course/category.</p>
             </div>
             <button
@@ -540,7 +540,7 @@ export default function AdminSession() {
                 })}
                 {settingsList.length === 0 && (
                   <div className="py-8 text-center text-slate-400 text-xs">
-                    No 1:1 session settings configured yet.
+                    No 1:1 Mentorship settings configured yet.
                   </div>
                 )}
               </div>
@@ -610,7 +610,7 @@ export default function AdminSession() {
                   {settingsList.length === 0 && (
                     <tr>
                       <td colSpan="6" className="py-8 text-center text-slate-400">
-                        No 1:1 session settings configured yet.
+                        No 1:1 Mentorship settings configured yet.
                       </td>
                     </tr>
                   )}
@@ -627,7 +627,7 @@ export default function AdminSession() {
             <div className="bg-white border border-slate-200 border-dashed rounded-2xl p-10 text-center flex flex-col items-center justify-center">
               <Users className="text-slate-300 w-12 h-12 mb-3" />
               <h3 className="text-xs font-bold text-slate-600">No Sessions Found</h3>
-              <p className="text-[10px] text-slate-400 mt-0.5">There are no 1:1 sessions in this tab.</p>
+              <p className="text-[10px] text-slate-400 mt-0.5">There are no 1:1 Mentorship requests in this tab.</p>
             </div>
           ) : (
             <div className="grid gap-6">
@@ -636,7 +636,7 @@ export default function AdminSession() {
               const studentEmail = booking.student?.email || '';
               const studentId = booking.student?.studentId || '';
               const studentPhone = booking.student?.phone || '';
-              const sessionLabel = booking.sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Session';
+              const sessionLabel = booking.sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Mentorship';
               const preferredDateStr = new Date(booking.preferredDate).toLocaleDateString('en-IN', {
                 weekday: 'short',
                 year: 'numeric',
@@ -1019,7 +1019,7 @@ export default function AdminSession() {
           <div className="bg-white rounded-3xl p-6 w-full max-w-lg border border-slate-200 shadow-2xl animate-fade-in space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-sm font-black text-slate-800">
-                {editingSettingId ? 'Edit 1:1 Session Availability' : 'Create Custom Availability Override'}
+                {editingSettingId ? 'Edit 1:1 Mentorship Availability' : 'Create Custom Availability Override'}
               </h3>
               <button 
                 onClick={() => setShowSettingsModal(false)}
@@ -1096,7 +1096,7 @@ export default function AdminSession() {
 
               <div className="grid sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[10px] font-black text-slate-400 tracking-wider uppercase block">1:1 Session / Month</label>
+                  <label className="text-[10px] font-black text-slate-400 tracking-wider uppercase block">1:1 Mentorship / Month</label>
                   <input
                     type="number"
                     min="0"
@@ -1314,7 +1314,7 @@ export default function AdminSession() {
                     onChange={e => setCreateForm(f => ({ ...f, sessionType: e.target.value }))}
                     className="w-full px-3 py-2.5 rounded-xl border border-slate-200 focus:outline-none text-xs font-semibold text-slate-700"
                   >
-                    <option value="mentorship">1:1 Session</option>
+                    <option value="mentorship">1:1 Mentorship</option>
                     <option value="doubt">1:1 Doubt Session</option>
                   </select>
                 </div>

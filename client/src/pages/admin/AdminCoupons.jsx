@@ -10,6 +10,7 @@ import {
   BookOpen,
   Layers,
   Flame,
+  Film,
   Loader2,
   CheckCircle,
   XCircle,
@@ -60,10 +61,9 @@ function ItemCouponCard({ item, type, onSaved }) {
     const toSave = coupons.filter((c) => c.code.trim() !== '');
     setSaving(true);
     try {
-      const endpoint =
-        type === 'course'
-          ? `/courses/${item._id}`
-          : `/tests/admin/series/${item._id}`;
+      const endpoint = type === 'series'
+        ? `/tests/admin/series/${item._id}`
+        : `/courses/${item._id}`;
       await api.put(endpoint, { discountCoupons: toSave });
       setCoupons(toSave);
       setDirty(false);
@@ -88,7 +88,9 @@ function ItemCouponCard({ item, type, onSaved }) {
           />
         ) : (
           <div className="w-12 h-12 rounded-xl bg-brand-100 flex items-center justify-center flex-shrink-0">
-            {type === 'course' ? (
+            {type === 'vod' ? (
+              <Film size={20} className="text-brand-600" />
+            ) : type === 'course' ? (
               <BookOpen size={20} className="text-brand-600" />
             ) : (
               <Layers size={20} className="text-brand-600" />
@@ -98,7 +100,7 @@ function ItemCouponCard({ item, type, onSaved }) {
         <div className="flex-1 min-w-0">
           <div className="font-bold text-slate-900 text-sm truncate">{item.title}</div>
           <div className="flex items-center gap-3 mt-0.5 text-xs text-slate-500">
-            <span>₹{item.price?.toLocaleString() ?? 0}</span>
+            <span>{type === 'vod' ? `₹${Number(item.vodSubscription?.monthly?.price || 0).toLocaleString()} monthly · ₹${Number(item.vodSubscription?.quarterly?.price || 0).toLocaleString()} quarterly` : `₹${item.price?.toLocaleString() ?? 0}`}</span>
             <span className="text-slate-300">•</span>
             <span>
               {coupons.length === 0
@@ -270,6 +272,7 @@ export default function AdminCoupons() {
   const [search, setSearch] = useState('');
   const [courses, setCourses] = useState([]);
   const [powerCourses, setPowerCourses] = useState([]);
+  const [vodCourses, setVodCourses] = useState([]);
   const [series, setSeries] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -278,18 +281,20 @@ export default function AdminCoupons() {
     Promise.all([
       api.get('/courses?includeUnpublished=true'),
       api.get('/courses?includeUnpublished=true&isPowerCourse=true'),
+      api.get('/courses?includeUnpublished=true&isVodCourse=true'),
       api.get('/tests/admin/series'),
     ])
-      .then(([c, p, s]) => {
+      .then(([c, p, v, s]) => {
         setCourses(c.data || []);
         setPowerCourses(p.data || []);
+        setVodCourses(v.data || []);
         setSeries(s.data || []);
       })
       .catch(() => toast.error('Failed to load data'))
       .finally(() => setLoading(false));
   }, []);
 
-  const currentItems = tab === 'courses' ? courses : tab === 'power' ? powerCourses : series;
+  const currentItems = tab === 'courses' ? courses : tab === 'power' ? powerCourses : tab === 'vod' ? vodCourses : series;
   const filtered = currentItems.filter((item) =>
     item.title?.toLowerCase().includes(search.toLowerCase())
   );
@@ -303,7 +308,7 @@ export default function AdminCoupons() {
             <Tag size={22} className="text-amber-500" /> Coupon Management
           </h1>
           <p className="text-sm text-slate-500 mt-0.5">
-            Add and manage discount coupons for courses, Power Batch, and test series.
+            Add and manage discount coupons for courses, Power Batch, VOD subscriptions, and test series.
           </p>
         </div>
       </div>
@@ -342,6 +347,21 @@ export default function AdminCoupons() {
             )}
           </button>
           <button
+            onClick={() => setTab('vod')}
+            className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition border-l border-slate-200 ${
+              tab === 'vod'
+                ? 'bg-brand-600 text-white'
+                : 'text-slate-600 hover:bg-slate-50'
+            }`}
+          >
+            <Film size={15} /> VOD Batch
+            {vodCourses.length > 0 && (
+              <span className={`text-xs px-1.5 py-0.5 rounded-full font-bold ${tab === 'vod' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500'}`}>
+                {vodCourses.length}
+              </span>
+            )}
+          </button>
+          <button
             onClick={() => setTab('series')}
             className={`flex items-center gap-2 px-4 py-2.5 text-sm font-semibold transition border-l border-slate-200 ${
               tab === 'series'
@@ -362,7 +382,7 @@ export default function AdminCoupons() {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-200 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-brand-400 shadow-sm"
-            placeholder={`Search ${tab === 'courses' ? 'courses' : tab === 'power' ? 'Power Batch' : 'test series'}…`}
+            placeholder={`Search ${tab === 'courses' ? 'courses' : tab === 'power' ? 'Power Batch' : tab === 'vod' ? 'VOD Batch' : 'test series'}…`}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -377,7 +397,7 @@ export default function AdminCoupons() {
       ) : filtered.length === 0 ? (
         <div className="text-center py-20 text-slate-400">
           <Tag size={40} className="mx-auto mb-3 opacity-30" />
-          <p className="font-semibold">No {tab === 'courses' ? 'courses' : tab === 'power' ? 'Power Batch' : 'test series'} found</p>
+          <p className="font-semibold">No {tab === 'courses' ? 'courses' : tab === 'power' ? 'Power Batch' : tab === 'vod' ? 'VOD Batch' : 'test series'} found</p>
           {search && (
             <p className="text-sm mt-1">
               Try clearing the search filter.
@@ -390,7 +410,7 @@ export default function AdminCoupons() {
             <ItemCouponCard
               key={item._id}
               item={item}
-              type={tab === 'series' ? 'series' : 'course'}
+              type={tab === 'series' ? 'series' : tab === 'vod' ? 'vod' : 'course'}
             />
           ))}
         </div>

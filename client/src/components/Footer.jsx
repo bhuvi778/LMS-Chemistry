@@ -142,12 +142,16 @@ export default function Footer() {
             {[
               { to: '/about', label: 'About Us' },
               { to: '/courses', label: 'All Courses' },
+              { to: '/tests', label: 'Practice Tests' },
+              { to: '/test-series', label: 'Test Series' },
+              { to: '/ace-store', label: 'Ace E- Store' },
               { to: '/results', label: 'Our Results' },
               { to: '/feed', label: 'Updates Feed' },
               { to: '/contact', label: 'Contact Us' },
               { to: 'https://ace2examz.com/blogs', label: 'Blog' },
               { to: '/privacy-policy', label: 'Privacy Policy' },
               { to: '/terms', label: 'Terms & Conditions' },
+              { to: '/verify-certificate', label: 'Verify Certificate' },
             ].map(item => (
               <li key={item.label}>
                 {item.to.startsWith('http') ? (
@@ -192,6 +196,9 @@ export default function Footer() {
               </Link>
               <Link to="/courses" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-white/10 text-white/70 text-xs font-semibold hover:border-brand-400 hover:text-white transition-all">
                 Browse Courses
+              </Link>
+              <Link to="/verify-certificate" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-200 text-xs font-semibold hover:border-emerald-300 hover:text-white transition-all">
+                Verify Certificate
               </Link>
             </div>
           </div>

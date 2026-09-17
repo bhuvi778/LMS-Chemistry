@@ -97,8 +97,12 @@ export default function AdminTestSeries() {
               key={s._id}
               className="bg-white rounded-xl border border-slate-100 shadow-sm p-5 flex items-start gap-4"
             >
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white flex-shrink-0">
-                <Layers size={22} />
+              <div className="h-20 w-28 overflow-hidden rounded-xl bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white flex-shrink-0 sm:h-24 sm:w-40">
+                {s.thumbnail ? (
+                  <img src={s.thumbnail} alt={`${s.title} banner`} className="h-full w-full object-cover" />
+                ) : (
+                  <Layers size={22} />
+                )}
               </div>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-2">
@@ -130,6 +134,9 @@ export default function AdminTestSeries() {
                 <div className="flex items-center flex-wrap gap-3 mt-3">
                   <span className="flex items-center gap-1 text-xs text-slate-500">
                     <ClipboardList size={12} /> {s.tests?.length || 0} tests
+                  </span>
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-xs font-semibold text-indigo-700">
+                    Priority {Math.max(0, Number(s.priority) || 0)}
                   </span>
                   <span className={`flex items-center gap-1 text-xs font-medium ${s.isFree ? 'text-emerald-600' : 'text-slate-500'}`}>
                     {s.isFree ? <><Unlock size={11} /> Free</> : <><Lock size={11} /> Paid</>}

@@ -24,11 +24,20 @@ const fmt = (d) =>
   });
 
 const getItemMeta = (payment) => {
+  if (payment.itemType === 'skill_section') {
+    return { label: payment.skillCourseType === 'chem_labs' ? 'Chem Labs Class' : 'Vedic Maths Level', badge: 'bg-indigo-50 text-indigo-700 border-indigo-100' };
+  }
+  if (payment.itemType === 'skill_module') {
+    return { label: payment.skillCourseType === 'chem_labs' ? 'Chem Labs Module' : 'Vedic Maths Module', badge: 'bg-amber-50 text-amber-700 border-amber-100' };
+  }
   if (payment.itemType === 'test_series') {
     return { label: 'Test Series', badge: 'bg-violet-50 text-violet-700 border-violet-100' };
   }
   if (payment.course?.isPowerCourse) {
     return { label: 'Power Batch', badge: 'bg-cyan-50 text-cyan-700 border-cyan-100' };
+  }
+  if (payment.course?.isVodCourse) {
+    return { label: 'VOD Batch', badge: 'bg-indigo-50 text-indigo-700 border-indigo-100' };
   }
   return { label: 'Course', badge: 'bg-brand-50 text-brand-700 border-brand-100' };
 };
@@ -60,6 +69,7 @@ export default function AdminPayments() {
           p.student?.studentId?.toLowerCase().includes(s) ||
           p.razorpayOrderId?.toLowerCase().includes(s) ||
           p.razorpayPaymentId?.toLowerCase().includes(s) ||
+          p.razorpaySubscriptionId?.toLowerCase().includes(s) ||
           p.course?.title?.toLowerCase().includes(s) ||
           p.testSeries?.title?.toLowerCase().includes(s)
       );
@@ -142,6 +152,8 @@ export default function AdminPayments() {
           <option value="ALL">All Types</option>
           <option value="course">Course</option>
           <option value="test_series">Test Series</option>
+          <option value="skill_section">Ace Skills Class/Level</option>
+          <option value="skill_module">Ace Skills Module</option>
         </select>
       </div>
 
@@ -162,7 +174,7 @@ export default function AdminPayments() {
             <tbody className="divide-y divide-slate-50">
               {paged.map((p) => {
                 const Icon = STATUS_ICONS[p.status] || Clock;
-                const itemTitle = p.course?.title || p.testSeries?.title || '—';
+                const itemTitle = p.course?.title || p.testSeries?.title || p.skillSectionTitle || p.skillModuleTitle || '—';
                 const itemMeta = getItemMeta(p);
                 return (
                   <tr key={p._id} className="hover:bg-slate-50 transition">
@@ -183,12 +195,20 @@ export default function AdminPayments() {
 	                          Validity Extension
 	                        </span>
 	                      )}
+	                      {p.paymentKind !== 'one_time' && (
+	                        <span className="ml-1 inline-block mt-1 text-xs font-semibold px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-100">
+	                          {p.paymentKind === 'subscription_trial' ? 'Paid Trial' : 'Auto-debit Renewal'} · {p.billingCycle || 'subscription'}
+	                        </span>
+	                      )}
 	                    </td>
                     <td className="px-4 py-3">
                       <div className="font-mono text-xs text-slate-600 truncate max-w-[160px]">{p.razorpayOrderId || '—'}</div>
                       {p.razorpayPaymentId && (
                         <div className="font-mono text-xs text-emerald-600 truncate max-w-[160px]">{p.razorpayPaymentId}</div>
                       )}
+	                      {p.razorpaySubscriptionId && (
+	                        <div className="font-mono text-xs text-indigo-600 truncate max-w-[160px]">{p.razorpaySubscriptionId}</div>
+	                      )}
 	                      {p.couponCode && (
 	                        <span className="inline-block text-xs font-semibold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded mt-0.5">
 	                          Coupon {p.couponCode} -₹{p.discountAmount}

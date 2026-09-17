@@ -1,6 +1,29 @@
 import asyncHandler from 'express-async-handler';
 import ChatMessage from '../models/ChatMessage.js';
 import User from '../models/User.js';
+import { broadcastSupportMessage } from '../services/supportChat.service.js';
+
+export const sendAdminBroadcast = asyncHandler(async (req, res) => {
+  const text = String(req.body?.text || '').trim();
+  if (!text) {
+    res.status(400);
+    throw new Error('Broadcast message is required');
+  }
+  if (text.length > 2000) {
+    res.status(400);
+    throw new Error('Broadcast message cannot exceed 2000 characters');
+  }
+  const result = await broadcastSupportMessage({
+    sender: req.user._id,
+    senderName: req.user.name || 'Ace2Examz Support',
+    text,
+  });
+  res.status(201).json({
+    success: true,
+    message: `Message sent to ${result.sentCount} student${result.sentCount === 1 ? '' : 's'}`,
+    ...result,
+  });
+});
 
 // @desc    Get logged-in user's chat history with support
 // @route   GET /api/chats/history
@@ -30,36 +53,40 @@ export const getChatHistory = asyncHandler(async (req, res) => {
 // @access  Admin only
 export const getAdminConversations = asyncHandler(async (req, res) => {
   // Fetch all students
-  const students = await User.find({ role: 'student' })
+  const students = await User.find({ role: 'student', isActive: { $ne: false } })
     .select('name email avatar studentId createdAt')
     .sort({ name: 1 })
     .lean();
 
-  // Load the latest message and unread count for each student
-  const populated = await Promise.all(
-    students.map(async (student) => {
-      const lastMessage = await ChatMessage.findOne({
-        $or: [
-          { sender: student._id, recipient: null },
-          { recipient: student._id }
-        ]
-      })
-      .sort({ createdAt: -1 })
-      .lean();
-
-      const unreadCount = await ChatMessage.countDocuments({
-        sender: student._id,
-        recipient: null,
-        read: false
-      });
-
-      return {
-        student,
-        lastMessage: lastMessage || { text: 'No messages yet', createdAt: student.createdAt || new Date() },
-        unreadCount
-      };
-    })
-  );
+  // One aggregation replaces two queries per student, keeping this page fast
+  // after a broadcast creates a message in every conversation.
+  const chatSummaries = await ChatMessage.aggregate([
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: { $ifNull: ['$recipient', '$sender'] },
+        lastMessage: { $first: '$$ROOT' },
+        unreadCount: {
+          $sum: {
+            $cond: [
+              { $and: [{ $eq: ['$recipient', null] }, { $eq: ['$read', false] }] },
+              1,
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+  const summaryMap = new Map(chatSummaries.map((summary) => [String(summary._id), summary]));
+  const populated = students.map((student) => {
+    const summary = summaryMap.get(String(student._id));
+    return {
+      student,
+      lastMessage: summary?.lastMessage || { text: 'No messages yet', createdAt: student.createdAt || new Date() },
+      unreadCount: summary?.unreadCount || 0,
+    };
+  });
 
   // Sort: students with active chats first, then by last message time
   populated.sort((a, b) => {

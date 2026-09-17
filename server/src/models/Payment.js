@@ -5,19 +5,34 @@ const paymentSchema = new mongoose.Schema(
     student: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 
     // What they paid for
-    itemType: { type: String, enum: ['course', 'test_series'], default: 'course' },
+    itemType: { type: String, enum: ['course', 'test_series', 'skill_module', 'skill_section'], default: 'course' },
     course: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', default: null },
     planType: { type: String, enum: ['batch', 'pro', 'infinity'], default: 'batch' },
     testSeries: { type: mongoose.Schema.Types.ObjectId, ref: 'TestSeries', default: null },
+    skillCourseType: { type: String, enum: ['', 'chem_labs', 'vedic_maths'], default: '' },
+    skillModuleId: { type: mongoose.Schema.Types.ObjectId, default: null },
+    skillModuleTitle: { type: String, default: '' },
+    skillSectionKey: { type: String, default: '' },
+    skillSectionTitle: { type: String, default: '' },
 
     // Razorpay IDs
     razorpayOrderId: { type: String, required: true },
     razorpayPaymentId: { type: String, default: '' },
     razorpaySignature: { type: String, default: '' },
+    razorpaySubscriptionId: { type: String, default: '', index: true },
+    billingCycle: { type: String, enum: ['', 'monthly', 'quarterly'], default: '' },
+    paymentKind: {
+      type: String,
+      enum: ['one_time', 'subscription_trial', 'subscription_charge'],
+      default: 'one_time',
+    },
 
     // Amount (in INR)
     amount: { type: Number, required: true },     // final amount charged
     originalAmount: { type: Number, default: 0 }, // before coupon
+    baseAmount: { type: Number, default: 0 },     // after discounts, before handling fee
+    handlingFee: { type: Number, default: 0 },
+    handlingFeeRate: { type: Number, default: 0 },
     couponCode: { type: String, default: '' },
     discountAmount: { type: Number, default: 0 },
 

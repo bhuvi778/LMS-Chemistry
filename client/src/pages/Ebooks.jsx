@@ -4,6 +4,14 @@ import api from '../api/client.js';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext.jsx';
 
+const listValues = (value) => (Array.isArray(value) ? value : [value])
+  .map((entry) => String(entry || '').trim())
+  .filter(Boolean);
+const listText = (value) => listValues(value).join(', ');
+const materialClass = (material) => String(material?.gradeType || '').trim() || 'All Classes';
+const materialExamCategories = (material) => listValues(material?.grade)
+  .filter((value) => value !== materialClass(material) && !/^class\s*[-:]?\s*\d+/i.test(value));
+
 export default function Ebooks() {
   const { user } = useAuth();
   const [materials, setMaterials] = useState([]);
@@ -97,24 +105,30 @@ export default function Ebooks() {
     }
 
     return baseList.filter((eb) => {
-      const matchGrade = selectedGradeFilter === 'all' || eb.grade === selectedGradeFilter;
-      const matchSearch = !search || 
-        eb.title.toLowerCase().includes(search.toLowerCase()) ||
-        eb.subject?.toLowerCase().includes(search.toLowerCase()) ||
-        eb.chapter?.toLowerCase().includes(search.toLowerCase()) ||
-        eb.grade?.toLowerCase().includes(search.toLowerCase());
+      const gradeValues = materialExamCategories(eb);
+      const matchGrade = selectedGradeFilter === 'all'
+        || gradeValues.includes(selectedGradeFilter)
+        || materialClass(eb) === selectedGradeFilter;
+      const needle = search.trim().toLowerCase();
+      const matchSearch = !needle || [
+        eb.title,
+        eb.subject,
+        eb.chapter,
+        eb.gradeType,
+        ...gradeValues,
+      ].some((value) => String(value || '').toLowerCase().includes(needle));
       return matchGrade && matchSearch;
     });
   };
 
   const filtered = getFilteredMaterials();
 
-  // Helper to group E-Notes by Subject, Grade, and Chapter
+  // Helper to group E-Notes by Subject, Class, and Chapter
   const getGroupedEnotes = (notesList) => {
-    const groups = {}; // subject -> grade -> chapter -> array of notes
+    const groups = {}; // subject -> class -> chapter -> array of notes
     notesList.forEach(note => {
       const sub = note.subject || 'General Chemistry';
-      const grade = note.grade || 'General';
+      const grade = materialClass(note);
       const chap = note.chapter || 'General Notes';
       if (!groups[sub]) groups[sub] = {};
       if (!groups[sub][grade]) groups[sub][grade] = {};
@@ -125,6 +139,10 @@ export default function Ebooks() {
   };
 
   const groupedEnotes = libraryTab === 'enote' ? getGroupedEnotes(filtered) : {};
+  const filterOptions = [...new Set([
+    ...categories.map((category) => category.name),
+    ...materials.map((material) => material.gradeType),
+  ].map((value) => String(value || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-6 pb-20">
@@ -203,9 +221,9 @@ export default function Ebooks() {
               className="w-full px-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-xs font-semibold bg-slate-50/50 cursor-pointer"
             >
               <option value="all">All Grades / Classes</option>
-              {categories.map((cat) => (
-                <option key={cat._id} value={cat.name}>
-                  {cat.name}
+              {filterOptions.map((option) => (
+                <option key={option} value={option}>
+                  {option}
                 </option>
               ))}
             </select>
@@ -253,7 +271,7 @@ export default function Ebooks() {
           </p>
         </div>
       ) : libraryTab === 'enote' ? (
-        /* Grouped E-Notes Layout: Grouped by Subject, Grade, and Chapter */
+        /* Grouped E-Notes Layout: Grouped by Subject, Class, and Chapter */
         <div className="space-y-8">
           {Object.entries(groupedEnotes).map(([subject, grades]) => (
             <div key={subject} className="bg-white border border-slate-200/80 rounded-2xl p-6 shadow-2xs space-y-6">
@@ -306,9 +324,14 @@ export default function Ebooks() {
                               <span className="text-[9px] font-black text-violet-600 bg-violet-50 px-1.5 py-0.5 rounded uppercase">
                                 {eb.subCategory || 'E-Note'}
                               </span>
-                              {eb.grade && (
+                              {eb.gradeType && (
+                                <span className="text-[9px] font-black text-indigo-700 bg-indigo-100 px-1.5 py-0.5 rounded uppercase">
+                                  {eb.gradeType}
+                                </span>
+                              )}
+                              {listText(materialExamCategories(eb)) && (
                                 <span className="text-[9px] font-black text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded uppercase">
-                                  {eb.grade}
+                                  {listText(materialExamCategories(eb))}
                                 </span>
                               )}
                             </div>
@@ -365,7 +388,8 @@ export default function Ebooks() {
                 <h3 className="font-bold text-xs text-slate-800 line-clamp-2 mb-2 group-hover:text-indigo-600 transition">{eb.title}</h3>
                 <div className="flex items-center gap-1.5 mb-2.5 flex-wrap">
                   {eb.subject && <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-full font-bold">{eb.subject}</span>}
-                  {eb.grade && <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">{eb.grade}</span>}
+                  {eb.gradeType && <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded-full font-black">{eb.gradeType}</span>}
+                  {listText(materialExamCategories(eb)) && <span className="text-[10px] bg-slate-100 text-slate-600 px-2 py-0.5 rounded-full font-medium">{listText(materialExamCategories(eb))}</span>}
                 </div>
                 {eb.description && <p className="text-[11px] text-slate-500 line-clamp-2 mb-3 leading-relaxed">{eb.description}</p>}
                 

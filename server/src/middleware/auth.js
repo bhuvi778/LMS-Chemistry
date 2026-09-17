@@ -37,6 +37,14 @@ export const protect = asyncHandler(async (req, res, next) => {
       throw new Error('Session has expired or logged out from another device.');
     }
 
+    const now = new Date();
+    const activityCutoff = new Date(now.getTime() - 15 * 60 * 1000);
+    if (!user.lastAccessAt || user.lastAccessAt < activityCutoff) {
+      user.lastAccessAt = now;
+      User.updateOne({ _id: user._id }, { $set: { lastAccessAt: now } }).catch(() => {});
+      Session.updateOne({ _id: activeSession._id }, { $set: { lastActive: now } }).catch(() => {});
+    }
+
     req.user = user;
     next();
   } catch (e) {

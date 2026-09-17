@@ -13,6 +13,7 @@ import {
   sendMentorshipScheduledAdminEmail,
   sendMentorshipScheduledStudentEmail,
 } from '../services/email.js';
+import { syllabusCategoryQuery } from '../utils/syllabusCategory.js';
 
 // Seeding default Chemistry syllabus data
 const defaultSyllabus = [
@@ -170,7 +171,7 @@ const getWeekRange = (date) => {
 };
 
 const getSessionTypeLabel = (sessionType) => (
-  sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Session'
+  sessionType === 'doubt' ? '1:1 Doubt' : '1:1 Mentorship'
 );
 
 const splitEmails = (value = '') => String(value)
@@ -251,41 +252,17 @@ export const getSyllabus = asyncHandler(async (req, res) => {
     return res.json(list);
   }
 
-  // Students filter by categories from their Pro/Infinity enrollments
-  const Enrollment = (await import('../models/Enrollment.js')).default;
-  const enrolls = await Enrollment.find({ student: req.user._id, paymentStatus: 'paid' })
-    .populate('course');
+  // Students receive the syllabus mapped to the Academic category they chose
+  // during profile completion. A course purchase is not required.
+  const profileCategory = String(req.user.category || '').trim();
+  if (!profileCategory) return res.json([]);
 
-  const activeCategories = [];
-  for (const e of enrolls) {
-    if (e.course && (e.planType === 'pro' || e.planType === 'infinity')) {
-      const courseCats = e.course.categories || [];
-      if (courseCats.length > 0) {
-        courseCats.forEach(c => {
-          if (!activeCategories.includes(c)) activeCategories.push(c);
-        });
-      } else if (e.course.category && !activeCategories.includes(e.course.category)) {
-        activeCategories.push(e.course.category);
-      }
-    }
+  const requestedCategory = String(req.query.category || '').trim();
+  if (requestedCategory && requestedCategory.toLowerCase() !== profileCategory.toLowerCase()) {
+    return res.json([]);
   }
 
-  if (activeCategories.length === 0) {
-    return res.json([]); // Not enrolled in any Pro/Infinity course
-  }
-
-  const { category } = req.query;
-  let query = {};
-  if (category) {
-    if (!activeCategories.includes(category)) {
-      return res.json([]); // Cannot request a category you are not enrolled in
-    }
-    query.categories = category;
-  } else {
-    query.categories = { $in: activeCategories };
-  }
-
-  const filteredList = await SyllabusSubject.find(query).sort({ name: 1 });
+  const filteredList = await SyllabusSubject.find(syllabusCategoryQuery(profileCategory)).sort({ name: 1 });
   res.json(filteredList);
 });
 
@@ -668,7 +645,7 @@ export const requestMentorship = asyncHandler(async (req, res) => {
     const hasAccess = await checkInfinityAccess(req.user._id);
     if (!hasAccess) {
       res.status(403);
-      throw new Error('Access denied. 1:1 Session is exclusively available for Infinity plan subscribers.');
+      throw new Error('Access denied. 1:1 Mentorship is exclusively available for Infinity plan subscribers.');
     }
   }
   const { subject, description, preferredDate, preferredTimeSlot, courseId, category } = req.body;
@@ -685,7 +662,7 @@ export const requestMentorship = asyncHandler(async (req, res) => {
   if (settings) {
     if (!settings.enabled) {
       res.status(400);
-      throw new Error('1:1 sessions are currently closed.');
+      throw new Error('1:1 Mentorship requests are currently closed.');
     }
     
     // If availableDates are explicitly defined, validate the selection
@@ -720,7 +697,7 @@ export const requestMentorship = asyncHandler(async (req, res) => {
     const monthlyLimit = sanitizeLimit(settings.mentorshipMonthlyLimit, DEFAULT_MENTORSHIP_SETTINGS.mentorshipMonthlyLimit);
     if (monthlyLimit > 0 && monthlyCount >= monthlyLimit) {
       res.status(400);
-      throw new Error(`You can book only ${monthlyLimit} 1:1 Session${monthlyLimit === 1 ? '' : 's'} per month.`);
+      throw new Error(`You can book only ${monthlyLimit} 1:1 Mentorship session${monthlyLimit === 1 ? '' : 's'} per month.`);
     }
   } else {
     const monthlyLimit = sanitizeLimit(settings.doubtMonthlyLimit, DEFAULT_MENTORSHIP_SETTINGS.doubtMonthlyLimit);
@@ -764,7 +741,7 @@ export const requestMentorship = asyncHandler(async (req, res) => {
     sendMentorshipRequestAdminEmail(email, req.user.name || 'Student', booking).catch(() => {});
   });
   await notifyAdminsAboutMentorship(
-    'New 1:1 Session Request',
+    'New 1:1 Mentorship Request',
     `${req.user.name || 'A student'} requested a session for "${subject}".`
   );
 
@@ -804,7 +781,7 @@ export const getMentorshipBookings = asyncHandler(async (req, res) => {
     const hasAccess = await checkInfinityAccess(req.user._id);
     if (!hasAccess) {
       res.status(403);
-      throw new Error('Access denied. 1:1 Session is exclusively available for Infinity plan subscribers.');
+      throw new Error('Access denied. 1:1 Mentorship is exclusively available for Infinity plan subscribers.');
     }
     const list = await MentorshipBooking.find({ student: req.user._id })
       .populate('course', 'title category')
@@ -830,7 +807,7 @@ export const updateMentorshipBooking = asyncHandler(async (req, res) => {
   const booking = await MentorshipBooking.findById(id);
   if (!booking) {
     res.status(404);
-    throw new Error('1:1 session booking not found');
+    throw new Error('1:1 Mentorship booking not found');
   }
 
   if (status !== undefined) booking.status = status;
@@ -929,10 +906,10 @@ export const deleteMentorshipBooking = asyncHandler(async (req, res) => {
   const booking = await MentorshipBooking.findById(id);
   if (!booking) {
     res.status(404);
-    throw new Error('1:1 session booking not found');
+    throw new Error('1:1 Mentorship booking not found');
   }
   await booking.deleteOne();
-  res.json({ success: true, message: '1:1 session booking deleted successfully' });
+  res.json({ success: true, message: '1:1 Mentorship booking deleted successfully' });
 });
 
 export const submitMentorshipFeedback = asyncHandler(async (req, res) => {
@@ -940,7 +917,7 @@ export const submitMentorshipFeedback = asyncHandler(async (req, res) => {
     const hasAccess = await checkInfinityAccess(req.user._id);
     if (!hasAccess) {
       res.status(403);
-      throw new Error('Access denied. 1:1 Session is exclusively available for Infinity plan subscribers.');
+      throw new Error('Access denied. 1:1 Mentorship is exclusively available for Infinity plan subscribers.');
     }
   }
   const { id } = req.params;

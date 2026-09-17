@@ -6,6 +6,7 @@ import Course from '../models/Course.js';
 import TestSeries from '../models/TestSeries.js';
 import User from '../models/User.js';
 import CoinRedemption from '../models/CoinRedemption.js';
+import { calculateInternetHandling } from '../utils/pricing.js';
 
 const calculateValidityEndDate = (validitySystem) => {
   if (!validitySystem || validitySystem.type === 'lifetime') return null;
@@ -23,7 +24,7 @@ const calculateValidityEndDate = (validitySystem) => {
 };
 
 export const calcHandlingFee = (baseAmount) => {
-  return 0;
+  return calculateInternetHandling(baseAmount).handlingFee;
 };
 
 const getPlanDisplayName = (course, planType) => {
@@ -42,6 +43,13 @@ export const submitBankTransfer = asyncHandler(async (req, res) => {
 
   if (!itemType || !baseAmount) {
     res.status(400); throw new Error('itemType and baseAmount are required');
+  }
+  if (itemType === 'course' && courseId) {
+    const vodCourse = await Course.findById(courseId).select('isVodCourse isFree');
+    if (vodCourse?.isVodCourse && !vodCourse.isFree) {
+      res.status(400);
+      throw new Error('VOD subscriptions require Razorpay auto-debit mandate checkout; bank transfer is not supported');
+    }
   }
 
   let finalBaseAmount = Number(baseAmount);
@@ -107,8 +115,9 @@ export const submitBankTransfer = asyncHandler(async (req, res) => {
     }
   }
 
-  const handlingFee = calcHandlingFee(finalBaseAmount);
-  const totalAmount = finalBaseAmount + handlingFee;
+  const pricing = calculateInternetHandling(finalBaseAmount);
+  const handlingFee = pricing.handlingFee;
+  const totalAmount = pricing.totalAmount;
 
   const doc = await BankTransferRequest.create({
     student: req.user._id,
@@ -118,6 +127,7 @@ export const submitBankTransfer = asyncHandler(async (req, res) => {
     testSeries: testSeriesId || null,
     baseAmount: finalBaseAmount,
     handlingFee,
+    handlingFeeRate: pricing.handlingFeeRate,
     totalAmount,
     coinsRedeemed,
     coinDiscount,
@@ -313,8 +323,11 @@ export const adminConfirmBankTransfer = asyncHandler(async (req, res) => {
         studentId: request.student.studentId || '',
         itemName,
         itemType: request.itemType,
-        originalAmount: request.baseAmount,
-        discountAmount: request.coinDiscount || 0,
+        originalAmount: request.baseAmount + (request.coinDiscount || 0),
+        discountAmount: 0,
+        coinDiscount: request.coinDiscount || 0,
+        handlingFee: request.handlingFee || 0,
+        handlingFeeRate: request.handlingFeeRate || 0.03,
         finalAmount: request.totalAmount,
         razorpayPaymentId: request.referenceNumber || 'BANK-TRANSFER',
         couponCode: '',
@@ -337,8 +350,11 @@ export const adminConfirmBankTransfer = asyncHandler(async (req, res) => {
         invoiceDate: request.confirmedAt || new Date(),
         itemName,
         itemType: request.itemType,
-        originalAmount: request.baseAmount,
-        discountAmount: request.coinDiscount || 0,
+        originalAmount: request.baseAmount + (request.coinDiscount || 0),
+        discountAmount: 0,
+        coinDiscount: request.coinDiscount || 0,
+        handlingFee: request.handlingFee || 0,
+        handlingFeeRate: request.handlingFeeRate || 0.03,
         finalAmount: request.totalAmount,
         razorpayPaymentId: request.referenceNumber || 'BANK-TRANSFER',
         couponCode: '',

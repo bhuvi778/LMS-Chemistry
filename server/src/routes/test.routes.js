@@ -12,6 +12,7 @@ import {
   adminUpdateTestSeries,
   adminDeleteTestSeries,
   adminGetTestAttempts,
+  adminListTestAttempts,
   publicListTests,
   publicGetTest,
   publicListTestSeries,
@@ -77,6 +78,7 @@ router.get('/admin/tests/:id', protect, adminOnly, adminGetTest);
 router.put('/admin/tests/:id', protect, adminOnly, adminUpdateTest);
 router.delete('/admin/tests/:id', protect, adminOnly, adminDeleteTest);
 router.get('/admin/tests/:testId/attempts', protect, adminOnly, adminGetTestAttempts);
+router.get('/admin/reports/attempts', protect, adminOnly, adminListTestAttempts);
 
 router.get('/admin/series', protect, adminOnly, adminListTestSeries);
 router.post('/admin/series', protect, adminOnly, adminCreateTestSeries);

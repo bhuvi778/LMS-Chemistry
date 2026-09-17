@@ -8,6 +8,8 @@ import {
   sendLoginOtp, verifyLoginOtp,
   requestPhoneVerification, verifyPhoneVerification,
   requestEmailChange, verifyEmailChange,
+  getAcquisitionSource, submitAcquisitionSource,
+  getProductTours, completeProductTour,
 } from '../controllers/auth.controller.js';
 import { protect, protectTemp } from '../middleware/auth.js';
 
@@ -29,6 +31,10 @@ router.post('/login-otp-verify', protectTemp, verifyLoginOtp);
 // Authenticated
 router.get('/me', protect, me);
 router.put('/me', protect, updateMe);
+router.get('/acquisition-source', protect, getAcquisitionSource);
+router.post('/acquisition-source', protect, submitAcquisitionSource);
+router.get('/product-tours', protect, getProductTours);
+router.post('/product-tours/complete', protect, completeProductTour);
 router.post('/request-phone-verification', protect, requestPhoneVerification);
 router.post('/verify-phone-verification', protect, verifyPhoneVerification);
 router.post('/request-email-change', protect, requestEmailChange);

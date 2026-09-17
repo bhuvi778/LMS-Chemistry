@@ -7,6 +7,9 @@ const watchHistorySchema = new mongoose.Schema(
     videoUrl: { type: String, required: true },
     videoTitle: { type: String, required: true },
     watchedDuration: { type: Number, default: 0 }, // in seconds
+    totalDuration: { type: Number, default: 0 },
+    completed: { type: Boolean, default: false, index: true },
+    completedAt: { type: Date, default: null },
     lastWatchedAt: { type: Date, default: Date.now },
   },
   { timestamps: true }

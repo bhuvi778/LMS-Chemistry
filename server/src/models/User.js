@@ -15,6 +15,13 @@ const userSchema = new mongoose.Schema(
     twoFactorMethod: { type: String, enum: ['email', 'none'], default: 'none' },
     isEmailVerified: { type: Boolean, default: false },
     isWhatsappVerified: { type: Boolean, default: false },
+    communicationConsent: { type: Boolean, default: false },
+    communicationConsentUpdatedAt: { type: Date, default: null },
+    communicationConsentSource: {
+      type: String,
+      enum: ['', 'whatsapp_verification', 'profile'],
+      default: '',
+    },
     passwordSetAt: { type: Date, default: Date.now },
     passwordSetByAdmin: { type: Boolean, default: false },
     // Max 5 concurrent active sessions
@@ -30,6 +37,17 @@ const userSchema = new mongoose.Schema(
     city: { type: String, default: '' },
     state: { type: String, default: '' },
     category: { type: String, default: '' },
+    // The learner chooses one primary onboarding path. Existing accounts may
+    // remain blank until they update their profile.
+    profileType: { type: String, enum: ['', 'academic', 'skill'], default: '' },
+    skillDetails: {
+      grade: { type: String, default: '' },
+      board: { type: String, default: '' },
+      skill: { type: String, default: '' },
+      language: { type: String, default: '' },
+      state: { type: String, default: '' },
+      city: { type: String, default: '' },
+    },
     // Streak & Wallet
     coins: { type: Number, default: 25 },
     streak: { type: Number, default: 0 },
@@ -40,7 +58,35 @@ const userSchema = new mongoose.Schema(
     // Referral
     referredBy: { type: String, default: '' },
     referralCount: { type: Number, default: 0 },
+    acquisitionSource: {
+      type: String,
+      enum: ['', 'youtube', 'google_search', 'instagram', 'telegram', 'reddit', 'friend', 'other'],
+      default: '',
+      index: true,
+    },
+    acquisitionSourceOther: { type: String, default: '', trim: true, maxlength: 120 },
+    acquisitionSourceSubmittedAt: { type: Date, default: null, index: true },
     isActive: { type: Boolean, default: true },
+    // Updated from authenticated requests (throttled in auth middleware). This is
+    // intentionally separate from lastLoginDate, which powers the study streak.
+    lastAccessAt: { type: Date, default: Date.now, index: true },
+    inactiveReason: {
+      type: String,
+      enum: ['', 'admin', 'inactivity_90_days'],
+      default: '',
+    },
+    autoDeactivatedAt: { type: Date, default: null },
+    verifiedStudent: { type: Boolean, default: false },
+    identityVerificationMethod: {
+      type: String,
+      enum: ['', 'manual_document', 'uidai_api', 'uidai_secure_qr'],
+      default: '',
+    },
+    productTours: {
+      newStudentCompletedAt: { type: Date, default: null },
+      featureKeys: { type: [String], default: [] },
+      contextualKeys: { type: [String], default: [] },
+    },
     profileCompleteRewarded: { type: Boolean, default: false },
     firstPurchaseRewarded: { type: Boolean, default: false },
   },

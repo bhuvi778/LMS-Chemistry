@@ -3,8 +3,72 @@ import Course from '../models/Course.js';
 import Category from '../models/Category.js';
 import Enrollment from '../models/Enrollment.js';
 
+const COURSE_LIST_FIELDS = 'title slug category categories subCategories subject language thumbnail shortDescription description price mrp plans validity vodSubscription courseType isFree totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse isVodCourse powerCourseType powerCourseDuration isAdmissionClosed';
+
+const applyCourseKindFilter = (filter, { isPowerCourse, isVodCourse }) => {
+  if (isVodCourse === 'true') {
+    filter.isVodCourse = true;
+    filter.isPowerCourse = { $ne: true };
+  } else if (isPowerCourse === 'true') {
+    filter.isPowerCourse = true;
+    filter.isVodCourse = { $ne: true };
+  } else {
+    filter.isPowerCourse = { $ne: true };
+    filter.isVodCourse = { $ne: true };
+  }
+};
+
+const normalizeCourseKind = (body = {}) => {
+  if (body.isVodCourse === true) {
+    const isFree = body.isFree === true;
+    const sourceSubscription = body.vodSubscription || {};
+    const monthlyPrice = isFree ? 0 : Math.max(0, Number(sourceSubscription.monthly?.price ?? body.price) || 0);
+    const quarterlyPrice = isFree ? 0 : Math.max(0, Number(sourceSubscription.quarterly?.price) || 0);
+    const normalizeBillingOption = (source, price) => {
+      const storedPlanAmount = Math.max(0, Number(source?.razorpayPlanAmount) || 0);
+      const keepExistingPlan = storedPlanAmount === price && !!source?.razorpayPlanId;
+      return {
+        enabled: !isFree,
+        price,
+        razorpayPlanId: keepExistingPlan ? source.razorpayPlanId : '',
+        razorpayPlanAmount: keepExistingPlan ? storedPlanAmount : 0,
+      };
+    };
+    const price = monthlyPrice;
+    const mrp = isFree ? 0 : Math.max(price, Number(body.mrp) || price);
+    const trialDays = Math.max(0, Math.min(30, Number(sourceSubscription.trial?.days) || 3));
+    const trialPrice = Math.max(0, Number(sourceSubscription.trial?.price) || 1);
+    return {
+      ...body,
+      price,
+      mrp,
+      isVodCourse: true,
+      isPowerCourse: false,
+      courseType: 'recorded',
+      dailyPlan: [],
+      vodSubscription: {
+        enabled: !isFree,
+        trial: {
+          enabled: !isFree && sourceSubscription.trial?.enabled !== false,
+          days: trialDays,
+          price: trialPrice,
+        },
+        monthly: normalizeBillingOption(sourceSubscription.monthly, monthlyPrice),
+        quarterly: normalizeBillingOption(sourceSubscription.quarterly, quarterlyPrice),
+      },
+      plans: {
+        batch: { name: 'VOD Subscription', enabled: true, price, mrp },
+        pro: { name: 'Pro Plan', enabled: false, price: 0, mrp: 0 },
+        infinity: { name: 'Infinity Plan', enabled: false, price: 0, mrp: 0, seatsLimit: 0, seatsReserved: 0, courses: [], powerCourses: [], vodCourses: [], testSeries: [] },
+      },
+    };
+  }
+  if (body.isPowerCourse === true) return { ...body, isPowerCourse: true, isVodCourse: false };
+  return body;
+};
+
 export const listCourses = asyncHandler(async (req, res) => {
-  const { category, q, featured, includeUnpublished, isPowerCourse } = req.query;
+  const { category, q, featured, includeUnpublished, isPowerCourse, isVodCourse } = req.query;
   const filter = {};
   // Only admins can see unpublished courses
   const isAdmin = req.user?.role === 'admin';
@@ -17,20 +81,18 @@ export const listCourses = asyncHandler(async (req, res) => {
   if (featured === 'true') filter.isFeatured = true;
   if (q) filter.title = { $regex: q, $options: 'i' };
   
-  if (isPowerCourse === 'true') {
-    filter.isPowerCourse = true;
-  } else if (isPowerCourse === 'false') {
-    filter.isPowerCourse = { $ne: true };
-  } else {
-    filter.isPowerCourse = { $ne: true };
-  }
+  applyCourseKindFilter(filter, { isPowerCourse, isVodCourse });
 
-  const courses = await Course.find(filter).sort({ createdAt: -1 });
+  const query = Course.find(filter).sort({ createdAt: -1 });
+  // Student catalog cards never need embedded lessons, day plans, reviews or
+  // editor data. Keeping those fields out prevents multi-hundred-KB responses.
+  if (!isAdmin) query.select(COURSE_LIST_FIELDS);
+  const courses = await query.lean();
   res.json(courses);
 });
 
 export const listPublicCourses = asyncHandler(async (req, res) => {
-  const { category, q, featured, isPowerCourse } = req.query;
+  const { category, q, featured, isPowerCourse, isVodCourse } = req.query;
   const filter = { isPublished: true };
 
   if (category && category !== 'ALL') {
@@ -39,16 +101,10 @@ export const listPublicCourses = asyncHandler(async (req, res) => {
   if (featured === 'true') filter.isFeatured = true;
   if (q) filter.title = { $regex: q, $options: 'i' };
 
-  if (isPowerCourse === 'true') {
-    filter.isPowerCourse = true;
-  } else if (isPowerCourse === 'false') {
-    filter.isPowerCourse = { $ne: true };
-  } else {
-    filter.isPowerCourse = { $ne: true };
-  }
+  applyCourseKindFilter(filter, { isPowerCourse, isVodCourse });
 
   const courses = await Course.find(filter)
-    .select('title slug category categories subject language thumbnail shortDescription description price mrp plans validity courseType isFree totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse powerCourseType powerCourseDuration isAdmissionClosed')
+    .select(COURSE_LIST_FIELDS)
     .sort({ createdAt: -1 });
 
   res.json(courses);
@@ -69,9 +125,11 @@ export const getCourse = asyncHandler(async (req, res) => {
     : Course.findOne({ slug: param });
   const course = await query
     .populate('comboCourses', 'title slug thumbnail price mrp plans isFree courseType isPowerCourse powerCourseType powerCourseDuration startDate endDate')
+    .populate('comboVodCourses', 'title slug thumbnail price mrp plans isFree courseType isVodCourse vodSubscription category categories subCategories')
     .populate('comboTestSeries', 'title slug thumbnail price mrp isFree')
     .populate('plans.infinity.courses', 'title slug thumbnail price mrp plans isFree courseType')
     .populate('plans.infinity.powerCourses', 'title slug thumbnail price mrp plans isFree courseType isPowerCourse powerCourseType powerCourseDuration startDate endDate')
+    .populate('plans.infinity.vodCourses', 'title slug thumbnail price mrp plans isFree courseType isVodCourse vodSubscription category categories subCategories')
     .populate('plans.infinity.testSeries', 'title slug thumbnail price mrp isFree')
     .populate('reviews.student', 'name');
   if (!course) {
@@ -87,13 +145,13 @@ export const getCourse = asyncHandler(async (req, res) => {
 
 export const createCourse = asyncHandler(async (req, res) => {
   console.log('createCourse payload:', req.body);
-  const course = await Course.create(req.body);
+  const course = await Course.create(normalizeCourseKind(req.body));
   res.status(201).json(course);
 });
 
 export const updateCourse = asyncHandler(async (req, res) => {
   console.log('updateCourse payload:', req.body);
-  const course = await Course.findByIdAndUpdate(req.params.id, req.body, {
+  const course = await Course.findByIdAndUpdate(req.params.id, normalizeCourseKind(req.body), {
     new: true,
     runValidators: true,
   });
@@ -117,12 +175,14 @@ export const deleteCourse = asyncHandler(async (req, res) => {
     courseTestCleanup,
     courseSubjectCleanup,
     powerProgressCleanup,
+    vodSubscriptionCleanup,
   ] = await Promise.all([
     Enrollment.deleteMany({ course: course._id }),
     import('../models/CoursePdf.js').then(({ default: CoursePdf }) => CoursePdf.deleteMany({ course: course._id })),
     import('../models/CourseTest.js').then(({ default: CourseTest }) => CourseTest.deleteMany({ course: course._id })),
     import('../models/CourseSubject.js').then(({ default: CourseSubject }) => CourseSubject.deleteMany({ course: course._id })),
     import('../models/PowerCourseProgress.js').then(({ default: PowerCourseProgress }) => PowerCourseProgress.deleteMany({ course: course._id })),
+    import('../models/VodSubscription.js').then(({ default: VodSubscription }) => VodSubscription.deleteMany({ course: course._id })),
   ]);
 
   res.json({
@@ -132,6 +192,7 @@ export const deleteCourse = asyncHandler(async (req, res) => {
     removedCourseTests: courseTestCleanup.deletedCount || 0,
     removedCourseSubjects: courseSubjectCleanup.deletedCount || 0,
     removedPowerProgress: powerProgressCleanup.deletedCount || 0,
+    removedVodSubscriptions: vodSubscriptionCleanup.deletedCount || 0,
   });
 });
 

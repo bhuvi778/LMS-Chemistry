@@ -18,7 +18,39 @@ import {
   CheckCircle,
   Upload,
   FileText,
+  Pencil,
+  ImageIcon,
 } from 'lucide-react';
+
+const formatReleaseDate = (value) => new Date(value).toLocaleString('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+const getReleaseStatus = (test) => {
+  if (test && test.testType !== 'test_series') {
+    return { label: 'Remove: not a Test Series test', className: 'border-rose-200 bg-rose-50 text-rose-700' };
+  }
+  if (!test || test.isPublished === false || test.isActive === false) {
+    return { label: 'Not released', className: 'border-amber-200 bg-amber-50 text-amber-700' };
+  }
+  const now = new Date();
+  const start = test.liveStartDate ? new Date(test.liveStartDate) : null;
+  const end = test.liveEndDate ? new Date(test.liveEndDate) : null;
+  if (start && now < start) {
+    return { label: `Opens ${formatReleaseDate(start)}`, className: 'border-blue-200 bg-blue-50 text-blue-700' };
+  }
+  if (end && now > end) {
+    return { label: `Closed ${formatReleaseDate(end)}`, className: 'border-slate-200 bg-slate-100 text-slate-600' };
+  }
+  if (end) {
+    return { label: `Open until ${formatReleaseDate(end)}`, className: 'border-emerald-200 bg-emerald-50 text-emerald-700' };
+  }
+  return { label: 'Available now', className: 'border-emerald-200 bg-emerald-50 text-emerald-700' };
+};
 
 export default function AdminTestSeriesForm() {
   const { id } = useParams();
@@ -30,6 +62,8 @@ export default function AdminTestSeriesForm() {
     description: '',
     subject: 'Chemistry',
     examTags: [],
+    thumbnail: '',
+    priority: 0,
     isFree: false,
     isPublished: true,
     price: 0,
@@ -42,6 +76,7 @@ export default function AdminTestSeriesForm() {
     validity: { type: 'lifetime', durationValue: 12, durationUnit: 'months', endDate: '' },
   });
   const [syllabusUploading, setSyllabusUploading] = useState(false);
+  const [bannerUploading, setBannerUploading] = useState(false);
 
   const [allTests, setAllTests] = useState([]);
   const [allCategories, setAllCategories] = useState([]);
@@ -51,13 +86,16 @@ export default function AdminTestSeriesForm() {
   const [testTagInputs, setTestTagInputs] = useState({});
 
   useEffect(() => {
-    api.get('/tests/admin/tests').then(({ data }) => setAllTests(data));
+    api.get('/tests/admin/tests?testType=test_series').then(({ data }) => {
+      setAllTests((data || []).filter((test) => test.testType === 'test_series'));
+    });
     api.get('/categories').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
     if (isEdit) {
       api.get(`/tests/admin/series/${id}`)
         .then(({ data }) => {
           setForm({
             ...data,
+            priority: Math.max(0, Number(data.priority) || 0),
             price: data.price || 0,
             mrp: data.mrp || 0,
             discountCoupon: data.discountCoupon || { code: '', discountType: 'percent', discountValue: 0, isActive: false },
@@ -223,6 +261,18 @@ export default function AdminTestSeriesForm() {
             />
           </div>
           <div>
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">PRIORITY</label>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              className="w-full border border-slate-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-brand-400"
+              value={form.priority ?? 0}
+              onChange={(e) => set('priority', Math.max(0, Number(e.target.value) || 0))}
+            />
+            <p className="mt-1 text-[10px] font-medium text-slate-400">Higher priority appears first in the Test Series catalog.</p>
+          </div>
+          <div>
             <label className="text-xs font-semibold text-slate-500 mb-1 block">EXAM TAGS</label>
             <div className="flex gap-2">
               <input
@@ -328,6 +378,14 @@ export default function AdminTestSeriesForm() {
               value={form.description}
               onChange={(e) => set('description', e.target.value)}
             />
+          </div>
+          <div className="col-span-2 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
+              <div className="aspect-[16/5] w-full overflow-hidden rounded-xl border border-slate-200 bg-gradient-to-br from-brand-600 to-violet-700 sm:w-72">
+                {form.thumbnail ? <img src={form.thumbnail} alt="Test series banner preview" className="h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} /> : <div className="grid h-full place-items-center text-white/70"><ImageIcon size={30} /></div>}
+              </div>
+              <div className="min-w-0 flex-1"><label className="text-xs font-semibold text-slate-600">TEST SERIES BANNER</label><p className="mt-1 text-[10px] leading-4 text-slate-400">Recommended 1600 × 500 px, JPG/PNG/WebP, maximum 10 MB. This banner appears on the public catalog and series detail page.</p><div className="mt-3 flex flex-wrap gap-2"><label className={`inline-flex cursor-pointer items-center gap-2 rounded-xl bg-brand-600 px-4 py-2.5 text-xs font-bold text-white ${bannerUploading ? 'pointer-events-none opacity-60' : ''}`}>{bannerUploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}{bannerUploading ? 'Uploading…' : form.thumbnail ? 'Replace Banner' : 'Upload Banner'}<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" className="sr-only" disabled={bannerUploading} onChange={async (event) => { const file = event.target.files?.[0]; if (!file) return; setBannerUploading(true); try { const body = new FormData(); body.append('file', file); const { data } = await api.post('/upload/image', body, { headers: { 'Content-Type': 'multipart/form-data' } }); set('thumbnail', data.url); toast.success('Test Series banner uploaded'); } catch (error) { toast.error(error.response?.data?.message || 'Banner upload failed'); } finally { setBannerUploading(false); event.target.value = ''; } }} /></label>{form.thumbnail && <button type="button" onClick={() => set('thumbnail', '')} className="rounded-xl border border-rose-200 bg-white px-4 py-2.5 text-xs font-bold text-rose-600">Remove</button>}</div></div>
+            </div>
           </div>
         </div>
         <div className="flex gap-6">
@@ -606,7 +664,20 @@ export default function AdminTestSeriesForm() {
       <div className="grid grid-cols-2 gap-6">
         {/* Left: Test bank */}
         <div className="bg-white rounded-xl border border-slate-100 shadow-sm p-4 space-y-3">
-          <h2 className="font-semibold text-slate-700 text-sm">Test Bank — click to add</h2>
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-semibold text-slate-700 text-sm">Test Bank — click to add</h2>
+              <p className="mt-0.5 text-[11px] text-slate-400">Only Test Series tests are shown here</p>
+            </div>
+            <Link
+              to="/admin/tests/new"
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand-600 px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-brand-700"
+            >
+              <Plus size={12} /> Create Test
+            </Link>
+          </div>
           <div className="relative">
             <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <input
@@ -660,6 +731,7 @@ export default function AdminTestSeriesForm() {
             )}
             {form.tests.map((t, idx) => {
               const data = t.testData || allTests.find((a) => a._id === t.test);
+              const releaseStatus = getReleaseStatus(data);
               return (
                 <div key={`${t.test}-${idx}`} className="p-3 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
                   {/* Title row */}
@@ -671,8 +743,26 @@ export default function AdminTestSeriesForm() {
                     <GripVertical size={14} className="text-slate-300 flex-shrink-0" />
                     <div className="flex-1 min-w-0">
                       <div className="text-xs font-semibold text-slate-700 truncate">{idx + 1}. {data?.title || 'Unknown test'}</div>
-                      {data && <div className="text-xs text-slate-400 mt-0.5">{data.durationMins}m · {data.questions?.length || 0} Qs</div>}
+                      {data && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs text-slate-400">{data.durationMins}m · {data.questions?.length || 0} Qs</span>
+                          <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${releaseStatus.className}`}>
+                            {releaseStatus.label}
+                          </span>
+                        </div>
+                      )}
                     </div>
+                    {data?._id && (
+                      <Link
+                        to={`/admin/tests/${data._id}/edit`}
+                        target="_blank"
+                        rel="noreferrer"
+                        title="Edit test and release schedule"
+                        className="p-1.5 rounded hover:bg-brand-50 text-slate-400 hover:text-brand-600 flex-shrink-0"
+                      >
+                        <Pencil size={13} />
+                      </Link>
+                    )}
                     <button type="button" onClick={() => removeTest(idx)} className="p-1.5 rounded hover:bg-red-50 text-slate-400 hover:text-red-500 flex-shrink-0"><X size={13} /></button>
                   </div>
                   {/* Main type */}

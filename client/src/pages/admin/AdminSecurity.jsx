@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
+import { useAuth } from '../../context/AuthContext.jsx';
 import {
   Shield,
   Clock,
@@ -18,11 +19,25 @@ import {
   Calendar,
   History,
   Youtube,
+  Lock,
+  Mail,
+  UserRound,
 } from 'lucide-react';
 
 export default function AdminSecurity() {
-  const [activeTab, setActiveTab] = useState('settings'); // 'settings' | 'manager' | 'analytics'
+  const { user, setUser } = useAuth();
+  const [activeTab, setActiveTab] = useState('account'); // 'account' | 'settings' | 'manager' | 'analytics'
   
+  // Tab 0: Admin account states
+  const [adminForm, setAdminForm] = useState({
+    name: user?.name || '',
+    email: user?.email || '',
+    currentPassword: '',
+    newPassword: '',
+    confirmPassword: '',
+  });
+  const [savingAdminAccount, setSavingAdminAccount] = useState(false);
+
   // Tab 1: Settings & Timeline States
   const [globalSettings, setGlobalSettings] = useState({ maxSessions: 5, studentSessionTimeout: 10, youtubeChannelUrl: '' });
   const [loginLogs, setLoginLogs] = useState([]);
@@ -40,12 +55,26 @@ export default function AdminSecurity() {
 
   // Fetch settings & timeline on mount
   useEffect(() => {
-    if (activeTab === 'settings') {
+    if (activeTab === 'settings' || activeTab === 'analytics') {
       loadSettingsAndTimeline();
-    } else {
+    } else if (activeTab === 'manager') {
       loadStudents();
     }
   }, [activeTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'analytics') return undefined;
+    const timer = window.setInterval(loadSettingsAndTimeline, 15000);
+    return () => window.clearInterval(timer);
+  }, [activeTab]);
+
+  useEffect(() => {
+    setAdminForm((prev) => ({
+      ...prev,
+      name: user?.name || '',
+      email: user?.email || '',
+    }));
+  }, [user?.name, user?.email]);
 
   const loadSettingsAndTimeline = async () => {
     try {
@@ -105,6 +134,58 @@ export default function AdminSecurity() {
       toast.error(err.response?.data?.message || 'Failed to update settings');
     } finally {
       setSavingSettings(false);
+    }
+  };
+
+  const handleSaveAdminAccount = async (e) => {
+    e.preventDefault();
+
+    const name = adminForm.name.trim();
+    const email = adminForm.email.trim().toLowerCase();
+    const newPassword = adminForm.newPassword.trim();
+    const confirmPassword = adminForm.confirmPassword.trim();
+
+    if (!name || !email) {
+      toast.error('Admin name and login ID are required');
+      return;
+    }
+    if (!adminForm.currentPassword) {
+      toast.error('Current password is required');
+      return;
+    }
+    if (newPassword && newPassword.length < 6) {
+      toast.error('New password must be at least 6 characters');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.error('New password and confirm password do not match');
+      return;
+    }
+
+    setSavingAdminAccount(true);
+    try {
+      const { data } = await api.put('/admin/account', {
+        name,
+        email,
+        currentPassword: adminForm.currentPassword,
+        newPassword: newPassword || undefined,
+      });
+
+      if (data.user) {
+        setUser((prev) => ({ ...(prev || {}), ...data.user }));
+      }
+
+      setAdminForm((prev) => ({
+        ...prev,
+        currentPassword: '',
+        newPassword: '',
+        confirmPassword: '',
+      }));
+      toast.success(data.message || 'Admin login details updated');
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Failed to update admin login');
+    } finally {
+      setSavingAdminAccount(false);
     }
   };
 
@@ -182,12 +263,22 @@ export default function AdminSecurity() {
     <div className="space-y-6 w-full max-w-5xl">
       {/* Header */}
       <div>
-        <h1 className="font-display text-3xl font-extrabold text-slate-900">Device & Session Security</h1>
-        <p className="text-slate-500 text-sm mt-1">Configure concurrent device constraints, audit login logs, and manage active sessions.</p>
+        <h1 className="font-display text-3xl font-extrabold text-slate-900">Admin Security</h1>
+        <p className="text-slate-500 text-sm mt-1">Update admin login details, configure device constraints, audit login logs, and manage active sessions.</p>
       </div>
 
       {/* Tab Selectors */}
       <div className="flex gap-2 border-b border-slate-200">
+        <button
+          onClick={() => setActiveTab('account')}
+          className={`px-5 py-3 rounded-t-xl text-xs font-bold transition-all border-b-2 ${
+            activeTab === 'account'
+              ? 'border-indigo-600 text-indigo-600 font-black bg-indigo-50/30'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          Admin Login
+        </button>
         <button
           onClick={() => setActiveTab('settings')}
           className={`px-5 py-3 rounded-t-xl text-xs font-bold transition-all border-b-2 ${
@@ -219,6 +310,125 @@ export default function AdminSecurity() {
           Login & Logout Analytics
         </button>
       </div>
+
+      {activeTab === 'account' && (
+        <div className="grid lg:grid-cols-3 gap-5">
+          <form onSubmit={handleSaveAdminAccount} className="card p-6 lg:col-span-2 space-y-5">
+            <div className="flex items-center gap-2 border-b border-slate-100 pb-4">
+              <div className="w-9 h-9 rounded-lg bg-indigo-50 grid place-items-center text-indigo-600 shrink-0">
+                <Key size={18} />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900">Admin Login Details</h3>
+                <p className="text-xs text-slate-400">Change admin login ID and password from here.</p>
+              </div>
+            </div>
+
+            <div className="grid md:grid-cols-2 gap-4">
+              <label className="space-y-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <UserRound size={13} /> Admin Name
+                </span>
+                <input
+                  type="text"
+                  value={adminForm.name}
+                  onChange={(e) => setAdminForm((prev) => ({ ...prev, name: e.target.value }))}
+                  className="w-full h-10 px-3 text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Admin name"
+                />
+              </label>
+
+              <label className="space-y-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <Mail size={13} /> Admin Login ID
+                </span>
+                <input
+                  type="email"
+                  value={adminForm.email}
+                  onChange={(e) => setAdminForm((prev) => ({ ...prev, email: e.target.value }))}
+                  className="w-full h-10 px-3 text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="admin@example.com"
+                />
+              </label>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4 pt-4 border-t border-slate-100">
+              <label className="space-y-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <Lock size={13} /> Current Password
+                </span>
+                <input
+                  type="password"
+                  value={adminForm.currentPassword}
+                  onChange={(e) => setAdminForm((prev) => ({ ...prev, currentPassword: e.target.value }))}
+                  className="w-full h-10 px-3 text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Current password"
+                  autoComplete="current-password"
+                />
+              </label>
+
+              <label className="space-y-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <Key size={13} /> New Password
+                </span>
+                <input
+                  type="password"
+                  value={adminForm.newPassword}
+                  onChange={(e) => setAdminForm((prev) => ({ ...prev, newPassword: e.target.value }))}
+                  className="w-full h-10 px-3 text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Leave blank to keep same"
+                  autoComplete="new-password"
+                />
+              </label>
+
+              <label className="space-y-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                  <Check size={13} /> Confirm Password
+                </span>
+                <input
+                  type="password"
+                  value={adminForm.confirmPassword}
+                  onChange={(e) => setAdminForm((prev) => ({ ...prev, confirmPassword: e.target.value }))}
+                  className="w-full h-10 px-3 text-sm font-semibold text-slate-800 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  placeholder="Confirm new password"
+                  autoComplete="new-password"
+                />
+              </label>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+              <p className="text-[11px] text-slate-400 leading-relaxed">
+                Password change keeps this browser logged in and logs out other active admin sessions.
+              </p>
+              <button
+                type="submit"
+                disabled={savingAdminAccount}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold transition disabled:opacity-50"
+              >
+                <Check size={15} />
+                {savingAdminAccount ? 'Saving...' : 'Update Admin Login'}
+              </button>
+            </div>
+          </form>
+
+          <div className="card p-6 h-fit space-y-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 grid place-items-center">
+              <Shield size={20} />
+            </div>
+            <h3 className="font-bold text-slate-900">Current Admin</h3>
+            <div className="space-y-2 text-xs">
+              <div>
+                <p className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Name</p>
+                <p className="text-slate-800 font-semibold break-words">{user?.name || 'Admin'}</p>
+              </div>
+              <div>
+                <p className="text-slate-400 font-bold uppercase tracking-wider text-[10px]">Login ID</p>
+                <p className="text-slate-800 font-semibold break-words">{user?.email || 'No email'}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {activeTab === 'settings' && (
         <div className="grid lg:grid-cols-3 gap-5">

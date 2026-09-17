@@ -8,6 +8,10 @@ const enrollmentSchema = new mongoose.Schema(
     pricePaid: { type: Number, required: true },
     paymentId: { type: String, default: '' },
     paymentStatus: { type: String, enum: ['pending', 'paid', 'failed'], default: 'paid' },
+    accessMode: { type: String, enum: ['one_time', 'subscription'], default: 'one_time' },
+    subscriptionStatus: { type: String, default: '' },
+    subscriptionBillingCycle: { type: String, enum: ['', 'monthly', 'quarterly'], default: '' },
+    razorpaySubscriptionId: { type: String, default: '', index: true },
     progress: { type: Number, default: 0 },
     validUntil: { type: Date, default: null },
     completedLessons: [{ type: mongoose.Schema.Types.ObjectId }],
@@ -29,9 +33,20 @@ const enrollmentSchema = new mongoose.Schema(
 
 enrollmentSchema.index({ student: 1, course: 1 }, { unique: true });
 
-enrollmentSchema.post('save', async function (doc, next) {
+enrollmentSchema.pre('save', function (next) {
+  this.$locals.wasNewEnrollment = this.isNew;
+  this.$locals.shouldSendEnrollmentWelcome = this.isNew
+    || (this.isModified('paymentStatus') && this.paymentStatus === 'paid');
+  next();
+});
+
+enrollmentSchema.post('save', async function (doc) {
   if (doc.paymentStatus === 'paid') {
     try {
+      if (doc.$locals.shouldSendEnrollmentWelcome) {
+        const { sendEnrollmentWelcome } = await import('../services/supportChat.service.js');
+        await sendEnrollmentWelcome(doc);
+      }
       // Reward +75 coins on first course purchase
       const Enrollment = mongoose.model('Enrollment');
       const User = mongoose.model('User');
@@ -75,6 +90,35 @@ enrollmentSchema.post('save', async function (doc, next) {
             } else if (existing.paymentStatus !== 'paid' || existing.planType !== doc.planType) {
               existing.paymentStatus = 'paid';
               existing.planType = doc.planType;
+              existing.validUntil = doc.validUntil;
+              await existing.save();
+            }
+          }
+        }
+        if (courseObj.comboVodCourses?.length > 0) {
+          for (const vodCourseId of courseObj.comboVodCourses) {
+            const existing = await Enrollment.findOne({
+              student: doc.student,
+              course: vodCourseId,
+            });
+            if (!existing) {
+              await Enrollment.create({
+                student: doc.student,
+                course: vodCourseId,
+                planType: 'batch',
+                pricePaid: 0,
+                paymentId: `${doc.paymentId}_COMBO_VOD`,
+                paymentStatus: 'paid',
+                accessMode: 'one_time',
+                validUntil: doc.validUntil,
+              });
+              await Course.findByIdAndUpdate(vodCourseId, {
+                $inc: { studentsEnrolled: 1 },
+              });
+            } else if (existing.paymentStatus !== 'paid') {
+              existing.paymentStatus = 'paid';
+              existing.planType = 'batch';
+              existing.accessMode = 'one_time';
               existing.validUntil = doc.validUntil;
               await existing.save();
             }
@@ -163,6 +207,35 @@ enrollmentSchema.post('save', async function (doc, next) {
             }
           }
         }
+        if (courseObj.plans?.infinity?.vodCourses?.length > 0) {
+          for (const vodCourseId of courseObj.plans.infinity.vodCourses) {
+            const existing = await Enrollment.findOne({
+              student: doc.student,
+              course: vodCourseId,
+            });
+            if (!existing) {
+              await Enrollment.create({
+                student: doc.student,
+                course: vodCourseId,
+                planType: 'batch',
+                pricePaid: 0,
+                paymentId: `${doc.paymentId}_INFINITY_VOD`,
+                paymentStatus: 'paid',
+                accessMode: 'one_time',
+                validUntil: doc.validUntil,
+              });
+              await Course.findByIdAndUpdate(vodCourseId, {
+                $inc: { studentsEnrolled: 1 },
+              });
+            } else if (existing.paymentStatus !== 'paid') {
+              existing.paymentStatus = 'paid';
+              existing.planType = 'batch';
+              existing.accessMode = 'one_time';
+              existing.validUntil = doc.validUntil;
+              await existing.save();
+            }
+          }
+        }
         if (courseObj.plans?.infinity?.testSeries?.length > 0) {
           const TestSeriesEnrollment = mongoose.model('TestSeriesEnrollment');
           for (const tsId of courseObj.plans.infinity.testSeries) {
@@ -191,7 +264,6 @@ enrollmentSchema.post('save', async function (doc, next) {
       console.error('Failed to auto-enroll combo child courses:', err);
     }
   }
-  next();
 });
 
 export default mongoose.model('Enrollment', enrollmentSchema);

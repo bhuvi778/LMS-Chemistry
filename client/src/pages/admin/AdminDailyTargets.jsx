@@ -3,14 +3,10 @@ import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 import SunEditor from 'suneditor-react';
 import 'suneditor/dist/css/suneditor.min.css';
-import 'mathlive';
-import 'mathlive/static.css';
-import katex from 'katex';
-import 'katex/contrib/mhchem';
-import 'katex/dist/katex.min.css';
 import {
   CalendarDays,
   CheckCircle2,
+  ChevronDown,
   Clock3,
   Copy,
   Edit2,
@@ -170,10 +166,29 @@ const escapeAttribute = (value) => String(value)
   .replace(/</g, '&lt;')
   .replace(/>/g, '&gt;');
 
+let katexRenderer = null;
+let formulaDependenciesPromise = null;
+
+const loadFormulaDependencies = () => {
+  if (!formulaDependenciesPromise) {
+    formulaDependenciesPromise = Promise.all([
+      import('mathlive'),
+      import('mathlive/static.css'),
+      import('katex'),
+      import('katex/contrib/mhchem'),
+      import('katex/dist/katex.min.css'),
+    ]).then(([, , katexModule]) => {
+      katexRenderer = katexModule.default;
+    });
+  }
+  return formulaDependenciesPromise;
+};
+
 const renderFormulaHtml = (latex, displayMode = false) => {
   const source = String(latex || '').trim();
   if (!source) return '';
-  const markup = katex.renderToString(source, {
+  if (!katexRenderer) return `<span>${escapeAttribute(source)}</span>`;
+  const markup = katexRenderer.renderToString(source, {
     displayMode,
     throwOnError: false,
     output: 'htmlAndMathml',
@@ -215,8 +230,22 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
   const [mode, setMode] = useState(initialMode);
   const [latex, setLatex] = useState(initialMode === 'chemistry' ? CHEMISTRY_PRESETS[0].value : String.raw`\frac{a}{b}`);
   const [displayMode, setDisplayMode] = useState(false);
+  const [formulaReady, setFormulaReady] = useState(Boolean(katexRenderer));
+  const [formulaLoadError, setFormulaLoadError] = useState(false);
   const mathfieldRef = useRef(null);
   const presets = mode === 'math' ? MATH_PRESETS : CHEMISTRY_PRESETS;
+
+  useEffect(() => {
+    let active = true;
+    loadFormulaDependencies()
+      .then(() => {
+        if (active) setFormulaReady(true);
+      })
+      .catch(() => {
+        if (active) setFormulaLoadError(true);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setMode(initialMode);
@@ -225,7 +254,7 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
 
   useEffect(() => {
     const mathfield = mathfieldRef.current;
-    if (!mathfield || mode !== 'math') return;
+    if (!formulaReady || !mathfield || mode !== 'math') return;
     mathfield.smartMode = true;
     mathfield.mathVirtualKeyboardPolicy = 'manual';
     if (mathfield.value !== latex) {
@@ -235,7 +264,7 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
         mathfield.value = latex;
       }
     }
-  }, [latex, mode]);
+  }, [formulaReady, latex, mode]);
 
   const chooseMode = (nextMode) => {
     setMode(nextMode);
@@ -297,7 +326,15 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
             </label>
           </div>
 
-          {mode === 'math' ? (
+          {!formulaReady ? (
+            <div className="flex min-h-[72px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-bold text-slate-500">
+              {formulaLoadError ? (
+                <span>Formula editor load nahi ho saka. Dialog close karke dobara try karein.</span>
+              ) : (
+                <><Loader2 size={16} className="animate-spin" /> Loading formula editor...</>
+              )}
+            </div>
+          ) : mode === 'math' ? (
             <math-field
               ref={mathfieldRef}
               onInput={(event) => setLatex(event.target.value || '')}
@@ -347,7 +384,7 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
             <div className="mb-2 text-[10px] font-black uppercase tracking-wide text-slate-500">Preview</div>
             <div
               className="min-h-10 overflow-x-auto rounded-lg bg-white px-3 py-3 text-center"
-              dangerouslySetInnerHTML={{ __html: renderFormulaHtml(latex, displayMode) }}
+              dangerouslySetInnerHTML={{ __html: formulaReady ? renderFormulaHtml(latex, displayMode) : '' }}
             />
           </div>
 
@@ -362,7 +399,7 @@ function FormulaDialog({ onClose, onInsert, initialMode = 'math' }) {
             <button
               type="button"
               onClick={handleInsert}
-              disabled={!latex.trim()}
+              disabled={!formulaReady || !latex.trim()}
               className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-black text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <Sigma size={14} /> Insert Formula
@@ -396,6 +433,11 @@ const formatShortDate = (value) => (
   value ? new Date(value).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : 'Set date'
 );
 
+const normalizePriority = (value) => {
+  const numericValue = Number(value);
+  return Number.isFinite(numericValue) ? Math.max(0, Math.trunc(numericValue)) : 0;
+};
+
 export default function AdminDailyTargets() {
   const [targets, setTargets] = useState([]);
   const [form, setForm] = useState(blankForm);
@@ -405,6 +447,7 @@ export default function AdminDailyTargets() {
   const [q, setQ] = useState('');
   const [uploadingQuestionIdx, setUploadingQuestionIdx] = useState(null);
   const [editorRefreshKey, setEditorRefreshKey] = useState(0);
+  const [expandedQuestionId, setExpandedQuestionId] = useState(null);
   const [formulaTarget, setFormulaTarget] = useState(null);
   const [formulaInitialMode, setFormulaInitialMode] = useState('math');
   const editorInstances = useRef({});
@@ -441,9 +484,10 @@ export default function AdminDailyTargets() {
   const filteredTargets = useMemo(() => {
     const term = q.trim().toLowerCase();
     return targets
-      .filter((target) => !term || target.title.toLowerCase().includes(term))
+      .filter((target) => !term || [target.title, target.chapter, target.topic]
+        .some((value) => String(value || '').toLowerCase().includes(term)))
       .sort((a, b) => (
-        (Number(b.priority) || 0) - (Number(a.priority) || 0)
+        normalizePriority(b.priority) - normalizePriority(a.priority)
         || new Date(a.startDate || 0).getTime() - new Date(b.startDate || 0).getTime()
         || new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
       ));
@@ -453,7 +497,9 @@ export default function AdminDailyTargets() {
   const firstQuestion = form.customQuestions.find((question) => question.question.trim()) || form.customQuestions[0] || blankCustomQuestion();
 
   const resetForm = () => {
-    setForm({ ...blankForm, customQuestions: [blankCustomQuestion()] });
+    const question = blankCustomQuestion();
+    setForm({ ...blankForm, customQuestions: [question] });
+    setExpandedQuestionId(null);
     setEditingId(null);
     setEditorRefreshKey((value) => value + 1);
   };
@@ -555,10 +601,12 @@ export default function AdminDailyTargets() {
       toast.error('Daily Target mein maximum 5 questions allowed hain');
       return;
     }
+    const question = blankCustomQuestion();
     setForm((prev) => ({
       ...prev,
-      customQuestions: [...prev.customQuestions, blankCustomQuestion()],
+      customQuestions: [...prev.customQuestions, question],
     }));
+    setExpandedQuestionId(question._tempId);
   };
 
   const makeFiveQuestionSet = () => {
@@ -573,12 +621,13 @@ export default function AdminDailyTargets() {
   };
 
   const removeCustomQuestion = (idx) => {
-    setForm((prev) => ({
-      ...prev,
-      customQuestions: prev.customQuestions.length === 1
-        ? [blankCustomQuestion()]
-        : prev.customQuestions.filter((_, qIdx) => qIdx !== idx),
-    }));
+    const nextQuestions = form.customQuestions.length === 1
+      ? [blankCustomQuestion()]
+      : form.customQuestions.filter((_, qIdx) => qIdx !== idx);
+    setForm((prev) => ({ ...prev, customQuestions: nextQuestions }));
+    if (expandedQuestionId && !nextQuestions.some((question) => question._tempId === expandedQuestionId)) {
+      setExpandedQuestionId(nextQuestions[0]._tempId);
+    }
   };
 
   const editTarget = async (target) => {
@@ -612,6 +661,7 @@ export default function AdminDailyTargets() {
       : [blankCustomQuestion()];
 
     setEditingId(editableTarget._id);
+    setExpandedQuestionId(customQuestions[0]?._tempId || null);
     setForm({
       title: editableTarget.title || '',
       description: editableTarget.description || '',
@@ -636,7 +686,7 @@ export default function AdminDailyTargets() {
       loopEnabled: editableTarget.loopEnabled === true,
       loopCycleDays: editableTarget.loopCycleDays || 15,
       loopEndsAt: toDateTimeInput(editableTarget.loopEndsAt),
-      priority: editableTarget.priority || 0,
+      priority: normalizePriority(editableTarget.priority),
       isActive: editableTarget.isActive !== false,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -750,7 +800,7 @@ export default function AdminDailyTargets() {
       loopEnabled: target.loopEnabled === true,
       loopCycleDays: target.loopCycleDays || 15,
       loopEndsAt: toDateTimeInput(target.loopEndsAt),
-      priority: target.priority || 0,
+      priority: normalizePriority(target.priority),
       isActive: target.isActive !== false,
       startDate: target.autoSchedule ? '' : toDateTimeInput(target.startDate),
       endDate: target.autoSchedule ? '' : toDateTimeInput(target.endDate),
@@ -866,7 +916,8 @@ export default function AdminDailyTargets() {
                 </div>
                 <div>
                   <label className="mb-1.5 block text-[10px] font-black uppercase tracking-wide text-slate-500">Priority</label>
-                  <input type="number" className="input" value={form.priority} onChange={(e) => setField('priority', Number(e.target.value))} />
+                  <input type="number" min="0" step="1" className="input" value={form.priority} onChange={(e) => setField('priority', normalizePriority(e.target.value))} />
+                  <p className="mt-1 text-[10px] font-semibold text-slate-400">Higher priority appears first.</p>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-[10px] font-black uppercase tracking-wide text-slate-500">Day Number</label>
@@ -936,10 +987,21 @@ export default function AdminDailyTargets() {
             </div>
 
             <div className="space-y-4">
-              {form.customQuestions.map((question, idx) => (
-                <div key={idx} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70">
-                  <div className="flex flex-col gap-3 border-b border-slate-200 bg-[#2e266b] p-3 text-white sm:flex-row sm:items-center sm:justify-between">
+              {form.customQuestions.map((question, idx) => {
+                const questionId = question._tempId || String(idx);
+                const isExpanded = expandedQuestionId === questionId;
+                return (
+                <div key={questionId} className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70">
+                  <div className={`flex flex-col gap-3 bg-[#2e266b] p-3 text-white sm:flex-row sm:items-center sm:justify-between ${isExpanded ? 'border-b border-slate-200' : ''}`}>
                     <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedQuestionId(isExpanded ? null : questionId)}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-white/10 px-3 text-[10px] font-black uppercase tracking-wide text-white hover:bg-white/20"
+                      >
+                        {isExpanded ? 'Collapse' : 'Edit'}
+                        <ChevronDown size={14} className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
+                      </button>
                       <span className="grid h-8 w-8 place-items-center rounded-xl bg-white text-xs font-black text-[#2e266b]">
                         {idx + 1}
                       </span>
@@ -970,7 +1032,7 @@ export default function AdminDailyTargets() {
                     </div>
                   </div>
 
-                  <div className="space-y-3 p-3 sm:p-4">
+                  {isExpanded && <div className="space-y-3 p-3 sm:p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <label className="text-[10px] font-black uppercase tracking-wide text-slate-500">Question text</label>
                     </div>
@@ -1091,9 +1153,10 @@ export default function AdminDailyTargets() {
                     <DontHint>
                       Explanation ko one-line answer key mat banayein. Reason, formula step, and common mistake short form mein add karein.
                     </DontHint>
-                  </div>
+                  </div>}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
@@ -1299,11 +1362,17 @@ export default function AdminDailyTargets() {
                     <div className="mb-2 flex flex-wrap gap-1.5 text-[10px] font-black uppercase tracking-wide">
                       <span className="rounded-full bg-white/15 px-2 py-0.5">{target.questionsTarget || 0} Qs</span>
                       <span className="rounded-full bg-white/15 px-2 py-0.5">{target.durationMins || 5} min</span>
-                      <span className="rounded-full bg-white/15 px-2 py-0.5">Priority {target.priority || 0}</span>
+                      <span className="rounded-full bg-amber-300 px-2 py-0.5 text-[#2e266b]">Priority {normalizePriority(target.priority)}</span>
                     </div>
                     <h3 className="line-clamp-2 text-sm font-black leading-snug">{target.title}</h3>
                     {target.description && (
                       <p className="mt-1 line-clamp-2 text-xs font-semibold leading-relaxed text-white/60">{target.description}</p>
+                    )}
+                    {(target.chapter || target.topic) && (
+                      <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] font-bold text-white/80">
+                        {target.chapter && <span className="rounded-full bg-sky-400/20 px-2 py-1">Chapter: {target.chapter}</span>}
+                        {target.topic && <span className="rounded-full bg-violet-400/20 px-2 py-1">Topic: {target.topic}</span>}
+                      </div>
                     )}
                   </div>
                   <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-black ${

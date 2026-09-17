@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
@@ -16,6 +16,10 @@ import {
   ChevronRight,
   BarChart2,
   Copy,
+  Layers3,
+  RotateCcw,
+  Calculator,
+  ShieldCheck,
 } from 'lucide-react';
 
 const DIFFICULTY_COLORS = {
@@ -43,19 +47,35 @@ const TEST_TYPE_OPTIONS = [
   { value: 'quiz', label: 'Quiz' },
   { value: 'live_test', label: 'Live Test' },
   { value: 'infinite_practice', label: 'Practice Papers' },
+  { value: 'chem_labs', label: 'Chem Labs' },
+  { value: 'vedic_maths', label: 'Vedic Maths' },
 ];
+
+const UNCATEGORIZED_FILTER = '__uncategorized__';
+
+const getTestCategories = (test) => (
+  Array.isArray(test.categories)
+    ? test.categories.map((category) => String(category || '').trim()).filter(Boolean)
+    : []
+);
 
 export default function AdminTests() {
   const [tests, setTests] = useState([]);
+  const [configuredCategories, setConfiguredCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
 
   const load = async () => {
     setLoading(true);
     try {
-      const { data } = await api.get('/tests/admin/tests');
-      setTests(data);
+      const [testsResponse, categoriesResponse] = await Promise.all([
+        api.get('/tests/admin/tests'),
+        api.get('/categories').catch(() => ({ data: [] })),
+      ]);
+      setTests(Array.isArray(testsResponse.data) ? testsResponse.data : []);
+      setConfiguredCategories(Array.isArray(categoriesResponse.data) ? categoriesResponse.data : []);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -86,11 +106,64 @@ export default function AdminTests() {
     }
   };
 
-  const filtered = tests.filter((t) => {
-    const matchQ = !q || t.title.toLowerCase().includes(q.toLowerCase());
+  const categoryOptions = useMemo(() => {
+    const names = new Set(
+      configuredCategories
+        .map((category) => String(category?.name || '').trim())
+        .filter(Boolean)
+    );
+    tests.forEach((test) => getTestCategories(test).forEach((category) => names.add(category)));
+    return [...names].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  }, [configuredCategories, tests]);
+
+  const filtered = useMemo(() => tests.filter((t) => {
+    const needle = q.trim().toLocaleLowerCase();
+    const categories = getTestCategories(t);
+    const searchable = [
+      t.title,
+      t.description,
+      t.subject,
+      ...(t.topics || []),
+      ...categories,
+      ...(t.subCategories || []),
+      ...(t.examTags || []),
+    ].filter(Boolean).join(' ').toLocaleLowerCase();
+    const matchQ = !needle || searchable.includes(needle);
     const matchType = typeFilter === 'all' || t.testType === typeFilter;
-    return matchQ && matchType;
-  });
+    const matchCategory = categoryFilter === 'all'
+      || (categoryFilter === UNCATEGORIZED_FILTER ? categories.length === 0 : categories.includes(categoryFilter));
+    return matchQ && matchType && matchCategory;
+  }), [tests, q, typeFilter, categoryFilter]);
+
+  const categoryGroups = useMemo(() => {
+    if (categoryFilter !== 'all') {
+      const label = categoryFilter === UNCATEGORIZED_FILTER ? 'Uncategorized' : categoryFilter;
+      return filtered.length ? [{ category: label, tests: filtered }] : [];
+    }
+
+    const groups = new Map();
+    filtered.forEach((test) => {
+      const primaryCategory = getTestCategories(test)[0] || 'Uncategorized';
+      if (!groups.has(primaryCategory)) groups.set(primaryCategory, []);
+      groups.get(primaryCategory).push(test);
+    });
+
+    return [...groups.entries()]
+      .sort(([left], [right]) => {
+        if (left === 'Uncategorized') return 1;
+        if (right === 'Uncategorized') return -1;
+        return left.localeCompare(right, undefined, { sensitivity: 'base' });
+      })
+      .map(([category, groupedTests]) => ({ category, tests: groupedTests }));
+  }, [filtered, categoryFilter]);
+
+  const hasActiveFilters = Boolean(q.trim()) || typeFilter !== 'all' || categoryFilter !== 'all';
+
+  const resetFilters = () => {
+    setQ('');
+    setTypeFilter('all');
+    setCategoryFilter('all');
+  };
 
   return (
     <div className="space-y-6">
@@ -102,12 +175,15 @@ export default function AdminTests() {
             Create reusable tests — assign them to courses or test series
           </p>
         </div>
-        <Link
-          to="/admin/tests/new"
-          className="btn-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
-        >
-          <Plus size={16} /> New Test
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/tests/reports" className="btn-outline flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"><BarChart2 size={16} /> Reports</Link>
+          <Link
+            to="/admin/tests/new"
+            className="btn-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold"
+          >
+            <Plus size={16} /> New Test
+          </Link>
+        </div>
       </div>
 
       {/* Stats row */}
@@ -144,6 +220,36 @@ export default function AdminTests() {
             <option key={type.value} value={type.value}>{type.label}</option>
           ))}
         </select>
+        <div className="relative">
+          <Layers3 size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <select
+            className="min-w-[210px] appearance-none rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-9 text-sm font-semibold text-slate-650 focus:border-brand-400 focus:outline-none"
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            aria-label="Filter tests by category"
+          >
+            <option value="all">All Categories</option>
+            {categoryOptions.map((category) => (
+              <option key={category} value={category}>{category}</option>
+            ))}
+            {tests.some((test) => getTestCategories(test).length === 0) && (
+              <option value={UNCATEGORIZED_FILTER}>Uncategorized</option>
+            )}
+          </select>
+          <ChevronRight size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 rotate-90 text-slate-400" />
+        </div>
+        <div className="ml-auto flex items-center gap-3 text-xs font-semibold text-slate-400">
+          <span>{filtered.length} of {tests.length} tests</span>
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-slate-500 transition hover:bg-slate-100 hover:text-brand-700"
+            >
+              <RotateCcw size={13} /> Reset
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Table */}
@@ -159,10 +265,11 @@ export default function AdminTests() {
         </div>
       ) : (
         <div className="bg-white rounded-xl border border-slate-100 shadow-sm overflow-x-auto">
-          <table className="w-full text-sm min-w-[950px]">
+          <table className="w-full text-sm min-w-[1120px]">
             <thead className="bg-slate-50 border-b border-slate-100">
               <tr>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Title</th>
+                <th className="text-left px-4 py-3 font-semibold text-slate-600">Category</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Type</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Difficulty</th>
                 <th className="text-left px-4 py-3 font-semibold text-slate-600">Questions</th>
@@ -173,11 +280,57 @@ export default function AdminTests() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {filtered.map((t) => (
+              {categoryGroups.map((group) => (
+                <Fragment key={group.category}>
+                  <tr className="border-y border-slate-100 bg-gradient-to-r from-brand-50/80 via-slate-50 to-white">
+                    <td colSpan={9} className="px-4 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-white text-brand-600 shadow-sm ring-1 ring-slate-100">
+                          <Layers3 size={14} />
+                        </span>
+                        <span className="text-xs font-black uppercase tracking-[0.08em] text-slate-700">{group.category}</span>
+                        <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-black text-slate-400 ring-1 ring-slate-100">
+                          {group.tests.length} {group.tests.length === 1 ? 'test' : 'tests'}
+                        </span>
+                      </div>
+                    </td>
+                  </tr>
+                  {group.tests.map((t) => (
                 <tr key={t._id} className="hover:bg-slate-50/50 transition-colors">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-slate-800">{t.title}</div>
                     <div className="text-xs text-slate-400 mt-0.5 line-clamp-1">{t.description}</div>
+                    {(t.enableCalculator || t.enableWatermark) && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {t.enableCalculator && <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[9px] font-black text-indigo-700"><Calculator size={10} /> Calculator</span>}
+                        {t.enableWatermark && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[9px] font-black text-emerald-700"><ShieldCheck size={10} /> Watermark</span>}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    {getTestCategories(t).length ? (
+                      <div className="flex max-w-[210px] flex-wrap gap-1.5">
+                        {getTestCategories(t).map((category) => (
+                          <button
+                            key={category}
+                            type="button"
+                            onClick={() => setCategoryFilter(category)}
+                            className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700 ring-1 ring-inset ring-sky-100 transition hover:bg-sky-100"
+                            title={`Show only ${category} tests`}
+                          >
+                            {category}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setCategoryFilter(UNCATEGORIZED_FILTER)}
+                        className="text-[10px] font-semibold text-slate-400 hover:text-slate-600"
+                      >
+                        Uncategorized
+                      </button>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     {{
@@ -186,6 +339,8 @@ export default function AdminTests() {
                       quiz: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-violet-100 text-violet-700">Quiz</span>,
                       live_test: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-orange-100 text-orange-700">Live Test</span>,
                       infinite_practice: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-700">Practice Papers</span>,
+                      chem_labs: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-cyan-100 text-cyan-800">Chem Labs</span>,
+                      vedic_maths: <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">Vedic Maths</span>,
                     }[t.testType] || <span className="text-xs text-slate-400">—</span>}
                   </td>
                   <td className="px-4 py-3">
@@ -249,6 +404,8 @@ export default function AdminTests() {
                     </div>
                   </td>
                 </tr>
+                  ))}
+                </Fragment>
               ))}
             </tbody>
           </table>

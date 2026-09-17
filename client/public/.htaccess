@@ -1,0 +1,30 @@
+Options -MultiViews
+RewriteEngine On
+
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# A stale browser/PWA may request a hashed chunk from an older deployment.
+# Return executable, no-cache recovery assets instead of index.html (text/html).
+RewriteRule ^assets/.*\.js$ stale-module.js [L]
+RewriteRule ^assets/.*\.css$ stale-style.css [L]
+RewriteRule ^assets/ - [R=404,L]
+
+RewriteRule ^ index.html [L]
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(js|css|woff2)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^(pwa-sw\.js|manifest\.webmanifest)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+  <FilesMatch "^(stale-module\.js|stale-style\.css)$">
+    Header set Cache-Control "no-cache, no-store, must-revalidate"
+  </FilesMatch>
+</IfModule>
+
+<IfModule mod_mime.c>
+  AddType application/manifest+json .webmanifest
+</IfModule>

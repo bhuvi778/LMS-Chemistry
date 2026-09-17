@@ -1,10 +1,11 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
-import { getRazorpayLogoUrl } from '../utils/razorpay.js';
+import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
+import { getCheckoutPricing } from '../utils/pricing.js';
 import {
   Layers,
   Clock,
@@ -29,17 +30,6 @@ import {
   Play,
 } from 'lucide-react';
 
-
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 const DIFFICULTY_COLORS = {
   basic: 'bg-emerald-100 text-emerald-700',
@@ -70,11 +60,33 @@ const getStoredTestSession = (testId, userId) => {
   }
 };
 
+const formatAvailabilityDate = (value) => new Date(value).toLocaleString('en-IN', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+
+const getTestAvailability = (test) => {
+  if (test?.isPublished === false || test?.isActive === false) {
+    return { isOpen: false, state: 'draft', label: 'Not released yet', detail: 'Admin will release this test when it is ready.' };
+  }
+  const now = new Date();
+  const start = test?.liveStartDate ? new Date(test.liveStartDate) : null;
+  const end = test?.liveEndDate ? new Date(test.liveEndDate) : null;
+  if (start && now < start) {
+    return { isOpen: false, state: 'upcoming', label: `Opens ${formatAvailabilityDate(start)}`, detail: 'The Start button will unlock automatically.' };
+  }
+  if (end && now > end) {
+    return { isOpen: false, state: 'ended', label: 'Availability ended', detail: `Closed ${formatAvailabilityDate(end)}` };
+  }
+  return { isOpen: true, state: 'open', label: end ? `Open until ${formatAvailabilityDate(end)}` : 'Available now', detail: '' };
+};
+
 export default function TestSeriesDetail() {
   const { id } = useParams();
   const { user } = useAuth();
   const userId = user?._id || user?.id;
   const nav = useNavigate();
+  const location = useLocation();
+  const studentWorkspace = location.pathname.startsWith('/student/');
   const [series, setSeries] = useState(null);
   const [myAttempts, setMyAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -211,7 +223,7 @@ export default function TestSeriesDetail() {
 
     setBusy(true);
     try {
-      const scriptLoaded = await loadRazorpayScript();
+      const scriptLoaded = await loadRazorpayCheckout();
       if (!scriptLoaded) {
         toast.error('Failed to load payment gateway. Check your internet connection.');
         setBusy(false);
@@ -367,15 +379,17 @@ export default function TestSeriesDetail() {
     <div className="min-h-screen bg-slate-50 py-8">
       <div className="container-x max-w-3xl">
         <div className="flex items-center gap-3 mb-6">
-          <Link to="/tests" className="p-2 rounded-lg hover:bg-slate-100 text-slate-500">
+          <Link to={studentWorkspace ? '/student/test-series' : '/test-series'} className="p-2 rounded-lg hover:bg-slate-100 text-slate-500">
             <ArrowLeft size={18} />
           </Link>
-          <span className="text-sm text-slate-500">Back to Test Portal</span>
+          <span className="text-sm text-slate-500">Back to Test Series</span>
         </div>
 
         {/* Header */}
-        <div className="bg-gradient-to-br from-[#050B1F] to-[#1a0733] text-white rounded-2xl p-8 mb-6">
-          <div className="flex items-start gap-5">
+        <div className="relative isolate overflow-hidden bg-gradient-to-br from-[#050B1F] to-[#1a0733] text-white rounded-2xl p-8 mb-6">
+          {series.thumbnail && <img src={series.thumbnail} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-45" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+          {series.thumbnail && <div className="absolute inset-0 -z-10 bg-gradient-to-r from-[#050B1F]/95 via-[#050B1F]/80 to-[#1a0733]/55" />}
+          <div className="relative flex items-start gap-5">
             <div className="w-16 h-16 bg-white/10 rounded-2xl flex items-center justify-center flex-shrink-0">
               <Layers size={28} />
             </div>
@@ -552,7 +566,8 @@ export default function TestSeriesDetail() {
                 baseAmt = Math.max(0, initialAmt - coinDiscountVal);
               }
               const isFreeAfterDiscount = baseAmt <= 0;
-              const rzpTotal = isFreeAfterDiscount ? 0 : Math.round(baseAmt * 100) / 100;
+              const checkoutPricing = getCheckoutPricing(baseAmt);
+              const rzpTotal = isFreeAfterDiscount ? 0 : checkoutPricing.totalAmount;
               return (
                 <div className="space-y-3">
                   {/* Payment summary */}
@@ -560,6 +575,7 @@ export default function TestSeriesDetail() {
                     <div className="flex justify-between text-slate-600"><span>Series price</span><span>₹{(series?.price || 0).toFixed(2)}</span></div>
                     {couponApplied && couponApplied.discountAmount > 0 && <div className="flex justify-between text-emerald-600 font-bold"><span>Coupon discount ({couponApplied.couponCode})</span><span>- ₹{couponApplied.discountAmount.toFixed(2)}</span></div>}
                     {coinDiscountVal > 0 && <div className="flex justify-between text-emerald-600 font-bold"><span>Coin discount</span><span>- ₹{coinDiscountVal.toFixed(2)}</span></div>}
+                    {checkoutPricing.handlingFee > 0 && <div className="flex justify-between text-slate-600"><span>Internet Handling Charges (3%)</span><span>+ ₹{checkoutPricing.handlingFee.toFixed(2)}</span></div>}
                     <div className="flex justify-between font-bold text-indigo-700 border-t border-indigo-200 pt-1"><span>Total</span><span>{isFreeAfterDiscount ? '₹0.00 (Free!)' : `₹${rzpTotal.toFixed(2)}`}</span></div>
                   </div>
 
@@ -817,8 +833,11 @@ export default function TestSeriesDetail() {
               const attemptsAllowed = test.attemptsAllowed ?? 0;
               const remainingAttempts = attemptsAllowed > 0 ? Math.max(0, attemptsAllowed - testAttempts.length) : null;
               const resumeSession = test.resumeOnExit === true ? getStoredTestSession(test._id, userId) : null;
-              const canReattempt = (attemptsAllowed === 0 || remainingAttempts > 0) && !resumeSession;
-              const testCanAccess = test.isFree || canAccess;
+              const releaseStatus = getTestAvailability(test);
+              const isOpenForUser = releaseStatus.isOpen || user?.role === 'admin';
+              const canReattempt = (attemptsAllowed === 0 || remainingAttempts > 0) && !resumeSession && isOpenForUser;
+              const hasSeriesAccess = test.isFree || canAccess;
+              const testCanAccess = hasSeriesAccess && isOpenForUser;
               const dc = DIFFICULTY_COLORS[test.difficulty] || DIFFICULTY_COLORS.intermediate;
 
               return (
@@ -847,6 +866,16 @@ export default function TestSeriesDetail() {
                       {(customTags || []).map((tag) => (
                         <span key={tag} className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700">{tag}</span>
                       ))}
+                    </div>
+                    <div className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[10px] font-black ${
+                      releaseStatus.state === 'open'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                        : releaseStatus.state === 'ended'
+                          ? 'border-rose-200 bg-rose-50 text-rose-600'
+                          : 'border-amber-200 bg-amber-50 text-amber-700'
+                    }`} title={releaseStatus.detail}>
+                      {releaseStatus.state === 'open' ? <CheckCircle size={11} /> : <Clock size={11} />}
+                      {releaseStatus.label}
                     </div>
                   </div>
                   <div className="flex-shrink-0">
@@ -880,6 +909,15 @@ export default function TestSeriesDetail() {
                           </Link>
                         ) : null}
                       </div>
+                    ) : !releaseStatus.isOpen && hasSeriesAccess && user?.role !== 'admin' ? (
+                      <button
+                        type="button"
+                        disabled
+                        title={releaseStatus.detail}
+                        className="flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-700 cursor-not-allowed"
+                      >
+                        <Lock size={14} /> {releaseStatus.state === 'upcoming' ? 'Upcoming' : releaseStatus.state === 'ended' ? 'Closed' : 'Locked'}
+                      </button>
                     ) : testCanAccess ? (
                       <Link
                         to={resumeSession ? `/take-test/${test._id}?resume=1&seriesId=${series._id}` : `/take-test/${test._id}?seriesId=${series._id}`}

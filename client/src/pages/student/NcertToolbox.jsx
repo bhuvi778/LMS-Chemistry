@@ -7,9 +7,7 @@ import {
   ArrowLeft,
   Check,
   X,
-  Sparkles,
   Filter,
-  Info,
   Award,
   Loader2,
   RefreshCw,
@@ -19,6 +17,7 @@ import toast from 'react-hot-toast';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import NtaAbhyasPanel from './NtaAbhyasPanel.jsx';
+import ArenaHero from '../../components/PrepArenaHero.jsx';
 
 // Available categories for NCERT Toolbox
 const CATEGORIES = [
@@ -140,6 +139,19 @@ export default function NcertToolbox() {
     return matchesTopic && matchesDifficulty;
   });
 
+  const topicStats = uniqueTopics.map((topic) => {
+    const topicQuestions = questions.filter((question) => question.topicId?._id === topic._id);
+    const attempted = topicQuestions.filter((question) => userAnswers[question._id]).length;
+    const correct = topicQuestions.filter((question) => userAnswers[question._id]?.isCorrect).length;
+    return {
+      ...topic,
+      questionCount: topicQuestions.length,
+      attempted,
+      correct,
+      progress: topicQuestions.length ? Math.round((attempted / topicQuestions.length) * 100) : 0,
+    };
+  });
+
   const activeQuestion = filteredQuestions[currentIdx];
 
   // Handle choice selection
@@ -220,34 +232,18 @@ export default function NcertToolbox() {
       {!selectedChapter ? (
         // --- 1. Chapters View ---
         <div className="space-y-8 max-w-6xl mx-auto">
-          {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1.5">
-              <span className="inline-flex items-center gap-1 bg-brand-50 text-brand-700 px-3 py-1 rounded-full text-xs font-bold border border-brand-100/60">
-                <Sparkles size={12} className="text-brand-500" />
-                NCERT Learning Kit
-              </span>
-              <h1 className="text-3xl font-extrabold text-slate-800 tracking-tight font-display">NCERT Toolbox</h1>
-              <p className="text-slate-500 text-sm max-w-xl">
-                Strengthen your core foundation by practicing NCERT questions, exemplars, and logic problems.
-              </p>
-            </div>
-            
-            <div className="flex gap-4 bg-white/70 backdrop-blur-md px-4 py-3 rounded-2xl border border-slate-100 shadow-sm text-xs font-semibold text-slate-600">
-              <div className="flex items-center gap-2 pr-4 border-r border-slate-100">
-                <span className="text-lg font-bold text-slate-800">
-                  {Object.keys(userAnswers).length}
-                </span>
-                <span>Solved Total</span>
-              </div>
-              <div className="flex items-center gap-2 pl-1">
-                <span className="text-lg font-bold text-emerald-600">
-                  {Object.values(userAnswers).filter(a => a.isCorrect).length}
-                </span>
-                <span>Correct Answers</span>
-              </div>
-            </div>
-          </div>
+          <ArenaHero
+            eyebrow="Prep Arena · NCERT mastery"
+            title="NCERT"
+            accent="Toolbox"
+            description="Build line-by-line command over NCERT through chapter practice, exemplars, diagrams and official NTA Abhyas sets."
+            icon={BookOpen}
+            stats={[
+              [activeCategory === 'nta-abhyas' ? 'NTA' : chapters.length, activeCategory === 'nta-abhyas' ? 'Mode' : 'Chapters'],
+              [Object.keys(userAnswers).length, 'Solved'],
+              [Object.values(userAnswers).filter((answer) => answer.isCorrect).length, 'Correct'],
+            ]}
+          />
 
           {/* Categories Tab Bar */}
           <div className="grid grid-cols-2 md:grid-cols-5 gap-2 bg-slate-100 p-1.5 rounded-2xl shadow-inner">
@@ -344,7 +340,7 @@ export default function NcertToolbox() {
                         onClick={() => setSelectedChapter(ch)}
                         className="btn-primary text-xs bg-brand-600 hover:bg-brand-700 text-white font-bold py-2 px-4 rounded-xl shadow-sm transition-all duration-200 group-hover:shadow-md"
                       >
-                        Practice Now
+                        {activeCategory === 'line-by-line' ? 'View Topics' : 'Practice Now'}
                       </button>
                     </div>
                   </motion.div>
@@ -353,17 +349,98 @@ export default function NcertToolbox() {
             </motion.div>
           )}
         </div>
+      ) : activeCategory === 'line-by-line' && selectedTopic === 'all' ? (
+        // --- 2. Topic-wise View (mirrors the main website flow) ---
+        <div className="max-w-5xl mx-auto space-y-6">
+          <button
+            onClick={() => setSelectedChapter(null)}
+            className="inline-flex items-center gap-2 text-slate-600 hover:text-brand-650 font-bold transition text-sm"
+          >
+            <ArrowLeft size={16} /> Back to Chapters
+          </button>
+
+          <div className="overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-sm">
+            <div className="h-1.5 bg-gradient-to-r from-cyan-400 via-brand-500 to-indigo-500" />
+            <div className="p-6 md:p-8">
+              <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+                <div>
+                  <p className="text-[10px] font-black uppercase tracking-[.18em] text-brand-600">{selectedChapter.chapterNumber || 'NCERT Chapter'} · Topic-wise practice</p>
+                  <h2 className="mt-2 font-display text-2xl font-black text-slate-900">{selectedChapter.name}</h2>
+                  <p className="mt-2 max-w-2xl text-sm text-slate-500">Choose a topic and practise only its NCERT line-by-line questions.</p>
+                </div>
+                <div className="flex gap-2">
+                  <span className="rounded-xl bg-cyan-50 px-3 py-2 text-xs font-black text-cyan-700">{topicStats.length} Topics</span>
+                  <span className="rounded-xl bg-indigo-50 px-3 py-2 text-xs font-black text-indigo-700">{questions.length} Questions</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {loadingQuestions ? (
+            <div className="flex min-h-[260px] flex-col items-center justify-center gap-3 rounded-3xl border border-slate-100 bg-white">
+              <Loader2 className="animate-spin text-brand-600" size={32} />
+              <p className="text-sm font-semibold text-slate-500">Loading topics...</p>
+            </div>
+          ) : topicStats.length === 0 ? (
+            <div className="flex min-h-[260px] flex-col items-center justify-center rounded-3xl border border-slate-100 bg-white p-8 text-center">
+              <HelpCircle size={30} className="text-slate-300" />
+              <h3 className="mt-3 font-display text-lg font-bold text-slate-700">No Topics Found</h3>
+              <p className="mt-1 text-sm text-slate-400">Topics have not been mapped for this chapter yet.</p>
+            </div>
+          ) : (
+            <motion.div layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-4 md:grid-cols-2">
+              {topicStats.map((topic, index) => (
+                <motion.button
+                  layout
+                  key={topic._id}
+                  whileHover={{ y: -3 }}
+                  onClick={() => {
+                    setSelectedTopic(topic._id);
+                    setSelectedDifficulty('all');
+                    setCurrentIdx(0);
+                  }}
+                  className="group rounded-2xl border-2 border-slate-100 bg-white p-5 text-left shadow-sm transition hover:border-cyan-300 hover:shadow-lg"
+                >
+                  <div className="flex items-start gap-4">
+                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cyan-50 text-sm font-black text-cyan-700">{index + 1}</span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <h3 className="font-display text-sm font-black text-slate-800 transition group-hover:text-cyan-700">{topic.name}</h3>
+                          {topic.description && <p className="mt-1 line-clamp-2 text-xs text-slate-400">{topic.description}</p>}
+                        </div>
+                        <ChevronRight size={18} className="shrink-0 text-cyan-500 transition group-hover:translate-x-1" />
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-2 text-[10px] font-bold">
+                        <span className="rounded-lg bg-slate-100 px-2 py-1 text-slate-600">{topic.questionCount} Questions</span>
+                        <span className="rounded-lg bg-blue-50 px-2 py-1 text-blue-700">{topic.attempted} Attempted</span>
+                        {topic.correct > 0 && <span className="rounded-lg bg-emerald-50 px-2 py-1 text-emerald-700">{topic.correct} Correct</span>}
+                      </div>
+                      <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-full rounded-full bg-gradient-to-r from-cyan-400 to-indigo-500 transition-all" style={{ width: `${topic.progress}%` }} />
+                      </div>
+                      <div className="mt-1.5 flex justify-between text-[9px] font-bold text-slate-400"><span>{topic.progress ? 'In Progress' : 'Not Started'}</span><span>{topic.progress}%</span></div>
+                    </div>
+                  </div>
+                </motion.button>
+              ))}
+            </motion.div>
+          )}
+        </div>
       ) : (
-        // --- 2. Interactive Practice View ---
+        // --- 3. Interactive Practice View ---
         <div className="max-w-4xl mx-auto space-y-6">
           {/* Header Panel */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-4">
             <button
-              onClick={() => setSelectedChapter(null)}
+              onClick={() => {
+                if (activeCategory === 'line-by-line') setSelectedTopic('all');
+                else setSelectedChapter(null);
+              }}
               className="inline-flex items-center gap-2 text-slate-600 hover:text-brand-650 font-bold transition text-sm self-start"
             >
               <ArrowLeft size={16} />
-              <span>Back to Chapters</span>
+              <span>{activeCategory === 'line-by-line' ? 'Back to Topics' : 'Back to Chapters'}</span>
             </button>
 
             <div className="flex gap-2">
@@ -405,8 +482,8 @@ export default function NcertToolbox() {
           {/* Filters Bar */}
           {questions.length > 0 && (
             <div className="flex flex-col sm:flex-row gap-4 bg-white/50 backdrop-blur border border-slate-100 rounded-2xl p-4 text-xs font-bold">
-              {/* Topic Select */}
-              <div className="flex-1 space-y-1.5">
+              {/* Topic Select is retained for non line-by-line categories. */}
+              {activeCategory !== 'line-by-line' && <div className="flex-1 space-y-1.5">
                 <label className="text-slate-450 block uppercase tracking-wider text-[10px]">Filter Topic</label>
                 <select
                   value={selectedTopic}
@@ -423,10 +500,10 @@ export default function NcertToolbox() {
                     </option>
                   ))}
                 </select>
-              </div>
+              </div>}
 
               {/* Difficulty Select */}
-              <div className="sm:w-48 space-y-1.5">
+              <div className="sm:w-48 space-y-1.5 sm:ml-auto">
                 <label className="text-slate-450 block uppercase tracking-wider text-[10px]">Filter Difficulty</label>
                 <select
                   value={selectedDifficulty}

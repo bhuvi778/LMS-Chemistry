@@ -32,7 +32,7 @@ import {
   Play,
   Youtube,
 } from 'lucide-react';
-import SecureYTPlayer from '../components/SecureYTPlayer.jsx';
+import SecureAceVideo from '../components/SecureAceVideo.jsx';
 
 const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
 
@@ -65,6 +65,7 @@ function getYouTubeEmbedUrl(url) {
 }
 
 function DirectYouTubePlayer({ url, title }) {
+  const { user } = useAuth();
   const embedUrl = getYouTubeEmbedUrl(url);
 
   if (!embedUrl) {
@@ -83,13 +84,7 @@ function DirectYouTubePlayer({ url, title }) {
 
   return (
     <div className="aspect-video rounded-2xl overflow-hidden bg-black shadow-sm">
-      <iframe
-        className="w-full h-full"
-        src={embedUrl}
-        title={title || 'YouTube lecture'}
-        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-        allowFullScreen
-      />
+      <SecureAceVideo url={url} title={title || 'YouTube lecture'} user={user} />
     </div>
   );
 }
@@ -117,53 +112,22 @@ function VideoPlayer({ url, title, courseId }) {
     return () => clearInterval(interval);
   }, [isPlaying, courseId, url, title]);
 
-  // Handle Bunny iframe postMessage events
-  useEffect(() => {
-    if (!url || (!url.includes('mediadelivery.net') && !url.includes('bunny'))) return;
-    
-    const handleMessage = (event) => {
-      try {
-        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (data && data.event) {
-          if (data.event === 'play') {
-            setIsPlaying(true);
-          } else if (data.event === 'pause') {
-            setIsPlaying(false);
-          }
-        }
-      } catch (e) {
-        // Not JSON
-      }
-    };
-
-    window.addEventListener('message', handleMessage);
-    return () => window.removeEventListener('message', handleMessage);
-  }, [url]);
-
   const handlePlayStateChange = (playing) => {
     setIsPlaying(playing);
   };
 
-  const watermarkText = user 
-    ? `${user.name} | ${user.email} | ${user.phone || ''}` 
-    : 'Guest User | Ace2Examz Preview';
-
-  const renderWatermark = () => (
-    <div className="absolute inset-0 z-20 pointer-events-none select-none flex flex-col justify-around items-center overflow-hidden opacity-[0.12]">
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span className="hidden sm:inline">{watermarkText}</span>
-        <span>{watermarkText}</span>
-      </div>
-      <div className="w-full flex justify-around rotate-[-15deg] whitespace-nowrap text-white font-medium text-xs sm:text-sm">
-        <span>{watermarkText}</span>
-        <span className="hidden sm:inline">{watermarkText}</span>
-      </div>
-    </div>
-  );
+  const handleCompleted = (totalDuration = 0) => {
+    setIsPlaying(false);
+    if (!courseId || !url) return;
+    api.post('/enroll/watch-history', {
+      courseId,
+      videoUrl: url,
+      videoTitle: title,
+      incrementSeconds: 0,
+      completed: true,
+      totalDuration,
+    }).catch((err) => console.error('Error completing watch history:', err));
+  };
 
   if (!url) return (
     <div className="aspect-video bg-slate-900 rounded-xl flex items-center justify-center text-slate-400">
@@ -174,47 +138,9 @@ function VideoPlayer({ url, title, courseId }) {
     </div>
   );
 
-  let playerContent = null;
-
-  // YouTube
-  const ytMatch = url.match(
-    /(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([A-Za-z0-9_-]{11})/
-  );
-  if (ytMatch) {
-    playerContent = (
-      <SecureYTPlayer url={url} title={title} onPlayStateChange={handlePlayStateChange} />
-    );
-  } else if (url.includes('mediadelivery.net') || url.includes('bunny.net') || url.includes('bunny')) {
-    playerContent = (
-      <iframe
-        className="w-full h-full"
-        src={url}
-        title={title}
-        allow="accelerometer; gyroscope; autoplay; encrypted-media; picture-in-picture"
-        allowFullScreen
-      />
-    );
-  } else {
-    // Fallback direct video file
-    playerContent = (
-      <video
-        className="w-full h-full"
-        controls
-        src={url}
-        title={title}
-        onPlay={() => handlePlayStateChange(true)}
-        onPause={() => handlePlayStateChange(false)}
-        onEnded={() => handlePlayStateChange(false)}
-      >
-        Your browser does not support video playback.
-      </video>
-    );
-  }
-
   return (
     <div className="relative aspect-video rounded-xl overflow-hidden bg-black select-none">
-      {playerContent}
-      {renderWatermark()}
+      <SecureAceVideo url={url} title={title} user={user} onPlayStateChange={handlePlayStateChange} onCompleted={handleCompleted} />
     </div>
   );
 }
@@ -2081,6 +2007,7 @@ export default function LearnCourse() {
     api.get(`/course-content/learn/${courseId}`)
       .then((r) => {
         setData(r.data);
+        if (r.data.course?.isVodCourse) setTab('subjects');
       })
       .catch((e) => {
         if (e.response?.status === 403) {
@@ -2117,6 +2044,13 @@ export default function LearnCourse() {
   const { course, pdfs, tests, liveClasses = [], enrollment } = data;
   const lessons = course.lessons || [];
   const planType = enrollment?.planType || 'batch';
+  const visibleSubjects = course.isVodCourse ? subjects.map((subject) => ({
+    ...subject,
+    chapters: (subject.chapters || []).map((chapter) => ({
+      ...chapter,
+      dpps: [], pyqs: [], dppPdfs: [], dppVideos: [], studyMaterials: [], assignmentsPdfs: [], assignmentsVideos: [],
+    })),
+  })) : subjects;
 
   if (enrollment?.isPaused) {
     return (
@@ -2163,7 +2097,11 @@ export default function LearnCourse() {
     );
   }
 
-  const tabs = [
+  const tabs = course.isVodCourse ? [
+    { k: 'subjects', l: 'VOD Modules', icon: Layers },
+    { k: 'about', l: 'About', icon: Info },
+    { k: 'reviews', l: 'Reviews & Ratings', icon: Star },
+  ] : [
     { k: 'announcements', l: `Announcements${course.announcements?.length ? ` (${course.announcements.length})` : ''}`, icon: Bell },
     { k: 'subjects', l: 'All Classes', icon: Layers },
     ...(course.courseType === 'live' || liveClasses.length > 0 ? [
@@ -2203,9 +2141,9 @@ export default function LearnCourse() {
                   planType === 'pro' ? 'bg-violet-100 text-violet-800 border border-violet-200' :
                   'bg-slate-100 text-slate-800 border border-slate-200'
                 }`}>
-                  Plan: Ace {planType}
+                  {course.isVodCourse ? `${enrollment?.subscriptionBillingCycle ? `${enrollment.subscriptionBillingCycle} ` : ''}VOD ${enrollment?.razorpaySubscriptionId ? 'subscription' : 'access'}` : `Plan: Ace ${planType}`}
                 </span>
-                {planType !== 'infinity' && (
+                {!course.isVodCourse && planType !== 'infinity' && (
                   <Link
                     to={`/courses/${course.slug || course._id}`}
                     className="text-[10px] font-bold text-brand-600 hover:underline flex items-center gap-0.5 ml-1"
@@ -2298,7 +2236,7 @@ export default function LearnCourse() {
         )}
         {tab === 'subjects' && (
           <SubjectsTab
-            subjects={subjects}
+            subjects={visibleSubjects}
             myAttempts={myAttempts}
             courseId={courseId}
             onPlayVideo={(url, title) => setActiveVideo({ url, title })}

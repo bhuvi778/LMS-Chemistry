@@ -3,31 +3,21 @@ import { X, CheckCircle, Loader2, Coins, AlertCircle } from 'lucide-react';
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import { getRazorpayLogoUrl } from '../utils/razorpay';
+import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay';
+import { getCheckoutPricing } from '../utils/pricing';
 
 const COIN_PACKAGES = [
   { id: 'starter', coins: 100, price: 100, bonus: 0, name: 'Starter Pack', theme: 'border-amber-200 bg-amber-50/20 text-amber-700 hover:border-amber-400' },
   { id: 'standard', coins: 250, price: 250, bonus: 0, name: 'Standard Pack', theme: 'border-slate-200 bg-slate-50/30 text-slate-700 hover:border-slate-400' },
-  { id: 'pro', coins: 500, price: 500, bonus: 50, name: 'Pro Pack', popular: true, theme: 'border-yellow-300 bg-yellow-50/30 text-yellow-800 hover:border-yellow-500 ring-2 ring-yellow-400/30 shadow-md shadow-yellow-100' },
+  { id: 'pro', coins: 500, price: 500, bonus: 30, name: 'Pro Pack', popular: true, theme: 'border-yellow-300 bg-yellow-50/30 text-yellow-800 hover:border-yellow-500 ring-2 ring-yellow-400/30 shadow-md shadow-yellow-100' },
   { id: 'elite', coins: 1000, price: 1000, bonus: 80, name: 'Elite Pack', theme: 'border-indigo-200 bg-indigo-50/20 text-indigo-700 hover:border-indigo-400' },
 ];
 
 const getBonusCoins = (coins) => {
-  if (coins === 500) return 50;
+  if (coins === 500) return 30;
   if (coins === 1000) return 80;
   return 0;
 };
-
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
   const { user, setUser } = useAuth();
@@ -50,7 +40,7 @@ export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
     return selectedPack?.coins || 0;
   };
 
-  const getPrice = () => getBaseCoinsCount(); // 1 paid coin = ₹1
+  const getPrice = () => getCheckoutPricing(getBaseCoinsCount()).totalAmount;
 
   const handlePayWithRazorpay = async () => {
     const paidCoins = getBaseCoinsCount();
@@ -63,7 +53,7 @@ export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
     setBusy(true);
     try {
       // Load Razorpay script
-      const loaded = await loadRazorpayScript();
+      const loaded = await loadRazorpayCheckout();
       if (!loaded) {
         toast.error('Failed to load payment gateway. Please check your internet connection.');
         setBusy(false);
@@ -235,6 +225,17 @@ export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
                 )}
               </div>
 
+              {getBaseCoinsCount() >= 50 && (() => {
+                const pricing = getCheckoutPricing(getBaseCoinsCount());
+                return (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-3 text-xs">
+                    <div className="flex justify-between text-slate-600"><span>Coins price</span><span>₹{pricing.baseAmount.toFixed(2)}</span></div>
+                    <div className="mt-1 flex justify-between text-slate-600"><span>Internet Handling Charges (3%)</span><span>+ ₹{pricing.handlingFee.toFixed(2)}</span></div>
+                    <div className="mt-2 flex justify-between border-t border-amber-200 pt-2 font-black text-amber-800"><span>Total</span><span>₹{pricing.totalAmount.toFixed(2)}</span></div>
+                  </div>
+                );
+              })()}
+
               {/* Info */}
               <div className="flex gap-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-100 text-slate-500 text-xs">
                 <AlertCircle size={15} className="shrink-0 text-slate-400 mt-0.5" />
@@ -252,7 +253,7 @@ export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
                 {busy ? (
                   <><Loader2 size={16} className="animate-spin" /> Processing…</>
                 ) : (
-                  <><Coins size={16} /> Pay ₹{getPrice()} &bull; Get {getCoinsCount()} Coins</>
+                  <><Coins size={16} /> Pay ₹{getPrice().toFixed(2)} &bull; Get {getCoinsCount()} Coins</>
                 )}
               </button>
             </div>

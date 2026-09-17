@@ -6,7 +6,8 @@ import {
   getAdminChatHistory,
   markAdminRead,
   clearChatHistory,
-  clearAdminChatHistory
+  clearAdminChatHistory,
+  sendAdminBroadcast,
 } from '../controllers/chat.controller.js';
 
 const router = Router();
@@ -19,6 +20,7 @@ router.delete('/clear', clearChatHistory);
 
 // Admin routes
 router.get('/admin/conversations', adminOnly, getAdminConversations);
+router.post('/admin/broadcast', adminOnly, sendAdminBroadcast);
 router.get('/admin/history/:studentId', adminOnly, getAdminChatHistory);
 router.put('/admin/read/:studentId', adminOnly, markAdminRead);
 router.delete('/admin/clear/:studentId', adminOnly, clearAdminChatHistory);

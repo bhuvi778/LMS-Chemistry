@@ -2,8 +2,25 @@ import { useEffect, useState } from 'react';
 import api from '../../api/client.js';
 import { Clock, Calendar, AlertCircle, ArrowUpRight, Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { motion, useReducedMotion } from 'framer-motion';
+
+function TimerDigit({ value }) {
+  const displayValue = String(value).padStart(2, '0');
+
+  return (
+    <span
+      className="block whitespace-nowrap text-center leading-none tabular-nums"
+      // Size against the actual tile, not the viewport. Days can contain more
+      // digits than hours/minutes/seconds, especially in a narrow sidebar layout.
+      style={{ fontSize: `min(1.75rem, ${140 / displayValue.length}cqi)` }}
+    >
+      {displayValue}
+    </span>
+  );
+}
 
 export default function StudentExamCounter() {
+  const reduceMotion = useReducedMotion();
   const [countdowns, setCountdowns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [timers, setTimers] = useState({});
@@ -19,7 +36,9 @@ export default function StudentExamCounter() {
       .then(([enrollData, countdownData]) => {
         const paidEnrolls = (enrollData || []).filter(e => e.paymentStatus === 'paid' && ['batch', 'pro', 'infinity'].includes(e.planType));
         setEnrollments(enrollData || []);
-        const activeCourseEnrollments = paidEnrolls.filter((enrollment) => !enrollment.course?.isPowerCourse);
+        const activeCourseEnrollments = paidEnrolls.filter((enrollment) => (
+          !enrollment.course?.isPowerCourse && !enrollment.course?.isVodCourse
+        ));
         setHasPlan(activeCourseEnrollments.length > 0);
         setCountdowns(countdownData || []);
       })
@@ -64,11 +83,16 @@ export default function StudentExamCounter() {
 
   if (!hasPlan) {
     return (
-      <div className="space-y-6 max-w-6xl mx-auto p-4 animate-fade-in flex flex-col items-center justify-center min-h-[500px]">
+      <motion.div initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: 'easeOut' }} className="space-y-6 max-w-6xl mx-auto p-4 flex flex-col items-center justify-center min-h-[500px]">
         <div className="max-w-md w-full bg-white border border-slate-100 rounded-3xl p-8 text-center shadow-lg hover:shadow-xl transition-all duration-300">
-          <div className="w-16 h-16 rounded-full bg-red-50 border border-red-100 text-red-650 flex items-center justify-center mx-auto mb-5 shadow-inner">
+          <motion.div
+            initial={reduceMotion ? false : { opacity: 0, scale: 0.86 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ duration: 0.28, ease: 'easeOut' }}
+            className="w-16 h-16 rounded-full bg-red-50 border border-red-100 text-red-650 flex items-center justify-center mx-auto mb-5 shadow-inner"
+          >
             <Lock size={28} />
-          </div>
+          </motion.div>
           <h2 className="font-display text-2xl font-black text-slate-800">Exam Counter Restricted</h2>
           <p className="text-slate-500 text-sm mt-3 leading-relaxed">
             The <strong>Exam Counter</strong> is exclusive to our registered students in <strong>Starter</strong>, <strong>Pro</strong>, and <strong>Infinity</strong> cohorts.
@@ -87,7 +111,7 @@ export default function StudentExamCounter() {
               </li>
               <li className="flex items-center gap-2">
                 <span className="text-emerald-500 font-extrabold text-sm leading-none">✓</span>
-                <span>Personalized 1:1 Expert 1:1 Sessions</span>
+                <span>Personalized 1:1 Mentorship</span>
               </li>
             </ul>
           </div>
@@ -113,7 +137,7 @@ export default function StudentExamCounter() {
             </Link>
           )}
         </div>
-      </div>
+      </motion.div>
     );
   }
 
@@ -128,7 +152,7 @@ export default function StudentExamCounter() {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl mx-auto p-4 animate-fade-in">
+    <motion.div initial={reduceMotion ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.24, ease: 'easeOut' }} className="space-y-6 max-w-6xl mx-auto p-4">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 pb-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 flex items-center gap-2">
@@ -145,17 +169,23 @@ export default function StudentExamCounter() {
           <p className="text-slate-500 text-sm mt-1">There are no upcoming active exam countdowns for your course categories at the moment.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {countdowns.map(c => {
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-6">
+          {countdowns.map((c, cardIndex) => {
             const grad = colorClasses[c.color] || colorClasses.cyan;
             const timer = timers[c._id] || { days: 0, hours: 0, minutes: 0, seconds: 0, ended: false };
 
             return (
-              <div key={c._id} className="relative overflow-hidden rounded-3xl bg-white border border-slate-100 shadow-md hover:shadow-xl transition-all duration-300 flex flex-col">
+              <motion.div
+                key={c._id}
+                initial={reduceMotion ? false : { opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.35, delay: cardIndex * 0.06 }}
+                className="relative overflow-hidden rounded-3xl bg-white border border-slate-100 shadow-md hover:shadow-xl transition-shadow duration-300 flex flex-col"
+              >
                 {/* Accent Top Bar */}
                 <div className={`h-2 w-full bg-gradient-to-r ${grad.split(' ').slice(0, 3).join(' ')}`} />
 
-                <div className="p-6 flex-grow flex flex-col justify-between">
+                <div className="p-4 sm:p-6 flex-grow flex flex-col justify-between min-w-0">
                   <div>
                     {/* Header */}
                     <div className="flex items-center gap-3 mb-4">
@@ -181,9 +211,9 @@ export default function StudentExamCounter() {
                         { val: timer.minutes, lbl: 'Mins' },
                         { val: timer.seconds, lbl: 'Secs' }
                       ].map((t, idx) => (
-                        <div key={idx} className="text-center">
-                          <div className={`bg-gradient-to-br ${grad.split(' ').slice(0, 3).join(' ')} text-white font-black text-xl md:text-2xl p-3 rounded-2xl shadow-sm tracking-tight`}>
-                            {String(t.val).padStart(2, '0')}
+                        <div key={idx} className="min-w-0 text-center">
+                          <div className={`[container-type:inline-size] flex min-h-16 items-center justify-center bg-gradient-to-br ${grad.split(' ').slice(0, 3).join(' ')} text-white font-black text-xl px-1 py-4 rounded-2xl shadow-sm`}>
+                            <TimerDigit value={t.val} />
                           </div>
                           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mt-1.5">{t.lbl}</span>
                         </div>
@@ -208,11 +238,11 @@ export default function StudentExamCounter() {
                     )}
                   </div>
                 </div>
-              </div>
+              </motion.div>
             );
           })}
         </div>
       )}
-    </div>
+    </motion.div>
   );
 }

@@ -7,7 +7,6 @@ import {
   User,
   Mail,
   Phone,
-  Badge,
   Shield,
   Calendar,
   Lock,
@@ -21,13 +20,18 @@ import {
   Trash2,
   Monitor,
   RefreshCw,
+  Download,
+  FileText,
   GraduationCap,
+  BrainCircuit,
   CreditCard,
   AlertCircle,
   Check,
   X,
 } from 'lucide-react';
 import BankTransferModal from '../components/BankTransferModal.jsx';
+import StudentIdentityVerificationPanel from '../components/StudentIdentityVerificationPanel.jsx';
+import VerifiedStudentBadge from '../components/VerifiedStudentBadge.jsx';
 
 export default function Profile() {
   const { user, updateProfile, logout, setUser } = useAuth();
@@ -47,6 +51,8 @@ export default function Profile() {
   const [phoneOtp, setPhoneOtp] = useState('');
   const [phoneStep, setPhoneStep] = useState(1); // 1: new phone, 2: enter OTP
   const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phoneConsent, setPhoneConsent] = useState(false);
+  const [consentBusy, setConsentBusy] = useState(false);
 
   const [academic, setAcademic] = useState({
     grade: user?.grade || '',
@@ -57,6 +63,14 @@ export default function Profile() {
     city: user?.city || '',
     state: user?.state || '',
     category: user?.category || '',
+  });
+  const [skillDetails, setSkillDetails] = useState({
+    grade: user?.skillDetails?.grade || '',
+    board: user?.skillDetails?.board || '',
+    skill: user?.skillDetails?.skill || '',
+    language: user?.skillDetails?.language || '',
+    state: user?.skillDetails?.state || '',
+    city: user?.skillDetails?.city || '',
   });
 
   useEffect(() => {
@@ -75,6 +89,14 @@ export default function Profile() {
         city: user.city || '',
         state: user.state || '',
         category: user.category || '',
+      });
+      setSkillDetails({
+        grade: user.skillDetails?.grade || '',
+        board: user.skillDetails?.board || '',
+        skill: user.skillDetails?.skill || '',
+        language: user.skillDetails?.language || '',
+        state: user.skillDetails?.state || '',
+        city: user.skillDetails?.city || '',
       });
     }
   }, [user]);
@@ -104,6 +126,9 @@ export default function Profile() {
   const [bankTransfers, setBankTransfers] = useState([]);
   const [loadingTransfers, setLoadingTransfers] = useState(false);
   const [activeTransferModal, setActiveTransferModal] = useState(null);
+  const [onlinePayments, setOnlinePayments] = useState([]);
+  const [vodSubscriptions, setVodSubscriptions] = useState([]);
+  const [billingError, setBillingError] = useState('');
 
   if (!user) return null;
 
@@ -122,9 +147,10 @@ export default function Profile() {
     if (!/^\+91\d{10}$/.test(trimmed)) {
       return toast.error('Please enter a valid +91 phone number (e.g. +919876543210)');
     }
+    if (!phoneConsent) return toast.error('Please accept the communication consent');
     setPhoneBusy(true);
     try {
-      await api.post('/auth/request-phone-verification', { phone: trimmed });
+      await api.post('/auth/request-phone-verification', { phone: trimmed, communicationConsent: true });
       toast.success('Verification OTP sent to your WhatsApp!');
       setPhoneStep(2);
     } catch (err) {
@@ -141,13 +167,14 @@ export default function Profile() {
     }
     setPhoneBusy(true);
     try {
-      const { data } = await api.post('/auth/verify-phone-verification', { code: phoneOtp.trim(), phone: newPhone.trim() });
+      const { data } = await api.post('/auth/verify-phone-verification', { code: phoneOtp.trim(), phone: newPhone.trim(), communicationConsent: true });
       toast.success('Phone number updated successfully!');
       setUser(data);
       setShowPhoneModal(false);
       setNewPhone('');
       setPhoneOtp('');
       setPhoneStep(1);
+      setPhoneConsent(false);
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Verification failed');
     } finally {
@@ -173,6 +200,7 @@ export default function Profile() {
     setSaving(true);
     try {
       await updateProfile({
+        profileType: 'academic',
         grade: academic.grade.trim(),
         stream: academic.stream.trim(),
         board: academic.board.trim(),
@@ -183,6 +211,36 @@ export default function Profile() {
         category: academic.category.trim(),
       });
       toast.success('Academic details updated');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateCommunicationConsent = async (value) => {
+    if (value === user.communicationConsent) return;
+    setConsentBusy(true);
+    try {
+      const { data } = await api.put('/auth/me', { communicationConsent: value });
+      setUser(data);
+      toast.success(value ? 'Communication consent enabled' : 'Communication consent set to No');
+    } catch (err) {
+      toast.error(err.response?.data?.message || err.message || 'Could not update consent');
+    } finally {
+      setConsentBusy(false);
+    }
+  };
+
+  const saveSkillDetails = async (e) => {
+    e.preventDefault();
+    if (Object.values(skillDetails).some((value) => !value.trim())) {
+      return toast.error('Please complete all Skill Details');
+    }
+    setSaving(true);
+    try {
+      await updateProfile({ profileType: 'skill', skillDetails });
+      toast.success('Skill details updated');
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -216,22 +274,45 @@ export default function Profile() {
     finally { setSessionsLoading(false); }
   }, []);
 
-  const fetchTransfers = useCallback(async () => {
+  const fetchBilling = useCallback(async () => {
     setLoadingTransfers(true);
-    try {
-      const { data } = await api.get('/bank-transfer/me');
-      setBankTransfers(data || []);
-    } catch {
-      toast.error('Failed to load bank transfer requests');
-    } finally {
-      setLoadingTransfers(false);
-    }
+    setBillingError('');
+    const requestConfig = { params: { _refresh: Date.now() } };
+    const [transfersResult, paymentsResult, subscriptionsResult] = await Promise.allSettled([
+      api.get('/bank-transfer/me', requestConfig),
+      api.get('/payment/me', requestConfig),
+      api.get('/payment/vod-subscription/me', requestConfig),
+    ]);
+
+    if (transfersResult.status === 'fulfilled') setBankTransfers(Array.isArray(transfersResult.value.data) ? transfersResult.value.data : []);
+    if (paymentsResult.status === 'fulfilled') setOnlinePayments(Array.isArray(paymentsResult.value.data) ? paymentsResult.value.data : []);
+    if (subscriptionsResult.status === 'fulfilled') setVodSubscriptions(Array.isArray(subscriptionsResult.value.data) ? subscriptionsResult.value.data : []);
+
+    const failed = [transfersResult, paymentsResult, subscriptionsResult].filter((result) => result.status === 'rejected').length;
+    if (failed) setBillingError(`${failed} billing section${failed > 1 ? 's' : ''} could not be refreshed. Please retry.`);
+    setLoadingTransfers(false);
   }, []);
 
   useEffect(() => {
     if (tab === 'security') fetchSessions();
-    if (tab === 'payments') fetchTransfers();
-  }, [tab, fetchSessions, fetchTransfers]);
+    if (tab === 'payments') fetchBilling();
+  }, [tab, fetchSessions, fetchBilling]);
+
+  const downloadInvoice = async (payment) => {
+    try {
+      const response = await api.get(`/payment/invoice/${payment._id}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([response.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `invoice-${payment.invoiceNumber || payment._id}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Invoice is not available');
+    }
+  };
 
   const revokeSession = async (id) => {
     try {
@@ -285,6 +366,8 @@ export default function Profile() {
   const TABS = [
     { k: 'info', l: 'Personal Info', i: User },
     { k: 'academic', l: 'Academic Details', i: GraduationCap },
+    { k: 'skill', l: 'Skill Details', i: BrainCircuit },
+    ...(user.role === 'student' ? [{ k: 'verification', l: 'Verification', i: ShieldCheck }] : []),
     { k: 'password', l: 'Password', i: Lock },
     { k: 'security', l: 'Security', i: ShieldCheck },
     { k: 'payments', l: 'Billing & Payments', i: CreditCard },
@@ -315,10 +398,9 @@ export default function Profile() {
               <div className="flex items-center gap-2 text-white/80 text-xs font-semibold uppercase tracking-wider">
                 <Shield size={12} /> {user.role === 'admin' ? 'Admin Account' : 'Student Account'}
               </div>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold mt-1 truncate">{user.name}</h1>
+              <h1 className="mt-1 flex items-center gap-2 truncate font-display text-3xl font-extrabold sm:text-4xl"><span className="truncate">{user.name}</span>{user.verifiedStudent && <VerifiedStudentBadge size={21} />}</h1>
               <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-white/90 text-sm">
                 <span className="flex items-center gap-1.5"><Mail size={14} /> {user.email}</span>
-                {user.studentId && <span className="flex items-center gap-1.5"><Badge size={14} /> {user.studentId}</span>}
                 {user.createdAt && <span className="flex items-center gap-1.5"><Calendar size={14} /> Joined {new Date(user.createdAt).toLocaleDateString()}</span>}
               </div>
             </div>
@@ -341,7 +423,7 @@ export default function Profile() {
       ) : (
         <div className="mb-6">
           <h1 className="font-display text-2xl font-extrabold text-slate-800">My Profile</h1>
-          <p className="text-sm text-slate-500 mt-1">Manage your account information, academic details, and security.</p>
+          <p className="text-sm text-slate-500 mt-1">Manage your account information, learning details, and security.</p>
         </div>
       )}
 
@@ -413,6 +495,7 @@ export default function Profile() {
                             setNewPhone('+91');
                             setPhoneOtp('');
                             setPhoneStep(1);
+                            setPhoneConsent(false);
                             setShowPhoneModal(true);
                           }}
                           className="px-3 py-2 text-xs font-bold text-brand-700 bg-brand-50 border border-brand-200 rounded-xl hover:bg-brand-100 transition shrink-0"
@@ -429,13 +512,6 @@ export default function Profile() {
                       <p className="text-[11px] text-slate-400 mt-1">Please enter your 10-digit phone number.</p>
                     )}
                   </div>
-                  <div>
-                    <label className="label">Student ID</label>
-                    <div className="relative">
-                      <Badge className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
-                      <input className="input !pl-9 bg-slate-50 font-mono" value={user.studentId || '—'} disabled />
-                    </div>
-                  </div>
                   <div className="sm:col-span-2">
                     <label className="label">Avatar URL</label>
                     <div className="relative">
@@ -443,6 +519,22 @@ export default function Profile() {
                       <input className="input !pl-9" value={form.avatar} onChange={(e) => setForm({ ...form, avatar: e.target.value })} placeholder="https://…" />
                     </div>
                     <p className="text-[11px] text-slate-400 mt-1">Paste a link to your profile picture.</p>
+                  </div>
+                  <div className="sm:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                      <div>
+                        <p className="text-xs font-black text-slate-800">Communication consent</p>
+                        <p className="mt-1 text-[11px] leading-5 text-slate-500">SMS, E-mail, OBD, Google RCS and WhatsApp service, offer and update communication.</p>
+                      </div>
+                      <div className="inline-flex self-start rounded-xl border border-slate-200 bg-white p-1 sm:self-auto">
+                        {[true, false].map((value) => (
+                          <button key={String(value)} type="button" disabled={consentBusy} onClick={() => updateCommunicationConsent(value)} className={`rounded-lg px-4 py-2 text-xs font-black transition ${user.communicationConsent === value ? value ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white' : 'text-slate-500 hover:bg-slate-50'}`}>
+                            {value ? 'Yes' : 'No'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {user.communicationConsentUpdatedAt && <p className="mt-2 text-[10px] font-semibold text-slate-400">Updated {new Date(user.communicationConsentUpdatedAt).toLocaleString('en-IN')}</p>}
                   </div>
                 </div>
                 <button disabled={saving} className="btn-primary mt-6">
@@ -459,7 +551,7 @@ export default function Profile() {
                 <div className="grid sm:grid-cols-2 gap-4 mt-6">
                   <div>
                     <label className="label">Class</label>
-                    <select className="input" value={academic.grade} onChange={(e) => setAcademic({ ...academic, grade: e.target.value })}>
+                    <select className="input" value={academic.grade} onChange={(e) => setAcademic({ ...academic, grade: e.target.value })} required>
                       <option value="">Select Class</option>
                       <option value="Class 11">Class 11</option>
                       <option value="Class 12">Class 12</option>
@@ -468,7 +560,7 @@ export default function Profile() {
                   </div>
                   <div>
                     <label className="label">Stream</label>
-                    <select className="input" value={academic.stream} onChange={(e) => setAcademic({ ...academic, stream: e.target.value })}>
+                    <select className="input" value={academic.stream} onChange={(e) => setAcademic({ ...academic, stream: e.target.value })} required>
                       <option value="">Select Stream</option>
                       <option value="Medical">Medical</option>
                       <option value="Non-Medical">Non-Medical</option>
@@ -476,17 +568,18 @@ export default function Profile() {
                   </div>
                   <div>
                     <label className="label">Board</label>
-                    <select className="input" value={academic.board} onChange={(e) => setAcademic({ ...academic, board: e.target.value })}>
+                    <select className="input" value={academic.board} onChange={(e) => setAcademic({ ...academic, board: e.target.value })} required>
                       <option value="">Select Board</option>
                       <option value="CBSE">CBSE</option>
                       <option value="IB">IB</option>
                       <option value="ICSE">ICSE</option>
                       <option value="IGCSE">IGCSE</option>
+                      <option value="State Board">State Board</option>
                     </select>
                   </div>
                   <div>
                     <label className="label">Target</label>
-                    <select className="input" value={academic.exams} onChange={(e) => setAcademic({ ...academic, exams: e.target.value })}>
+                    <select className="input" value={academic.exams} onChange={(e) => setAcademic({ ...academic, exams: e.target.value })} required>
                       <option value="">Select Target</option>
                       <option value="JEE">JEE</option>
                       <option value="NEET">NEET</option>
@@ -494,7 +587,7 @@ export default function Profile() {
                   </div>
                   <div>
                     <label className="label">Preferred Language</label>
-                    <select className="input" value={academic.language} onChange={(e) => setAcademic({ ...academic, language: e.target.value })}>
+                    <select className="input" value={academic.language} onChange={(e) => setAcademic({ ...academic, language: e.target.value })} required>
                       <option value="">Select Language</option>
                       <option value="English">English</option>
                       <option value="Hinglish">Hinglish</option>
@@ -539,6 +632,64 @@ export default function Profile() {
                   Save Academic Details
                 </button>
               </form>
+            )}
+
+            {tab === 'skill' && (
+              <form onSubmit={saveSkillDetails} className="card p-6 sm:p-8 max-w-2xl">
+                <h2 className="font-display text-xl font-extrabold">Skill Details</h2>
+                <p className="text-slate-500 text-sm mt-1">Choose the skill learning profile that best matches your account.</p>
+                {user.profileType === 'skill' && (
+                  <p className="mt-4 inline-flex rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">Current learning profile</p>
+                )}
+                <div className="grid sm:grid-cols-2 gap-4 mt-6">
+                  <div>
+                    <label className="label">Class</label>
+                    <select className="input" value={skillDetails.grade} onChange={(e) => setSkillDetails({ ...skillDetails, grade: e.target.value })} required>
+                      <option value="">Select Class</option>
+                      {['Grade 6', 'Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', 'Grade 11', 'Grade 12'].map((grade) => <option key={grade} value={grade}>{grade}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Board</label>
+                    <select className="input" value={skillDetails.board} onChange={(e) => setSkillDetails({ ...skillDetails, board: e.target.value })} required>
+                      <option value="">Select Board</option>
+                      {['CBSE', 'ICSE', 'IB', 'IGCSE', 'State Board'].map((board) => <option key={board} value={board}>{board}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Skill</label>
+                    <select className="input" value={skillDetails.skill} onChange={(e) => setSkillDetails({ ...skillDetails, skill: e.target.value })} required>
+                      <option value="">Select Skill</option>
+                      <option value="Vedic Math">Vedic Math</option>
+                      <option value="AI Classroom">AI Classroom</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">Preferred Language</label>
+                    <select className="input" value={skillDetails.language} onChange={(e) => setSkillDetails({ ...skillDetails, language: e.target.value })} required>
+                      <option value="">Select Language</option>
+                      <option value="English">English</option>
+                      <option value="Hinglish">Hinglish</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="label">State</label>
+                    <input className="input" value={skillDetails.state} onChange={(e) => setSkillDetails({ ...skillDetails, state: e.target.value })} placeholder="Enter State" required />
+                  </div>
+                  <div>
+                    <label className="label">City</label>
+                    <input className="input" value={skillDetails.city} onChange={(e) => setSkillDetails({ ...skillDetails, city: e.target.value })} placeholder="Enter City" required />
+                  </div>
+                </div>
+                <button disabled={saving} className="btn-primary mt-6">
+                  {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                  Save Skill Details
+                </button>
+              </form>
+            )}
+
+            {tab === 'verification' && user.role === 'student' && (
+              <StudentIdentityVerificationPanel onVerified={() => setUser((current) => ({ ...current, verifiedStudent: true }))} />
             )}
 
             {tab === 'password' && (
@@ -734,6 +885,61 @@ export default function Profile() {
 
             {tab === 'payments' && (
               <div className="space-y-6 max-w-3xl">
+                <div className="flex flex-col gap-3 rounded-2xl border border-brand-100 bg-brand-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="text-sm font-extrabold text-slate-800">Billing overview</p>
+                    <p className="mt-0.5 text-xs text-slate-500">Online purchases, VOD subscriptions and offline requests are refreshed together.</p>
+                  </div>
+                  <button type="button" onClick={fetchBilling} disabled={loadingTransfers} className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-brand-200 bg-white px-4 py-2.5 text-xs font-extrabold text-brand-700 transition hover:bg-brand-50 disabled:cursor-wait disabled:opacity-60">
+                    <RefreshCw size={14} className={loadingTransfers ? 'animate-spin' : ''} /> Refresh billing
+                  </button>
+                </div>
+
+                {billingError && <div className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs font-bold text-amber-800"><AlertCircle size={16} className="mt-0.5 shrink-0" /><span>{billingError}</span></div>}
+
+                <div className="card p-6 sm:p-8 bg-white border border-slate-100 shadow-soft">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                    <div><h2 className="font-display text-xl font-extrabold text-slate-800">VOD Subscriptions</h2><p className="mt-1 text-sm text-slate-500">Current access, billing cycle and auto-debit status.</p></div>
+                    <Link to="/student/my-subscription" className="inline-flex items-center justify-center rounded-xl border border-brand-200 px-3 py-2 text-xs font-extrabold text-brand-700 hover:bg-brand-50">Manage subscriptions</Link>
+                  </div>
+                  {loadingTransfers ? (
+                    <div className="flex items-center justify-center gap-2 py-10 text-slate-400"><Loader2 size={20} className="animate-spin text-brand-500" /> Loading subscriptions…</div>
+                  ) : vodSubscriptions.length === 0 ? (
+                    <div className="mt-6 rounded-2xl border-2 border-dashed border-slate-100 py-9 text-center text-slate-400"><CreditCard className="mx-auto mb-2 text-slate-300" size={30} /><p className="text-sm font-semibold">No VOD subscription found</p></div>
+                  ) : (
+                    <div className="mt-6 space-y-3">{vodSubscriptions.map((subscription) => {
+                      const accessUntil = subscription.access?.accessUntil || subscription.currentEnd || subscription.trialEndsAt;
+                      const accessActive = subscription.access?.accessActive;
+                      return <div key={subscription._id} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                          <div className="min-w-0"><p className="truncate text-sm font-extrabold text-slate-800">{subscription.course?.title || 'VOD Batch'}</p><p className="mt-1 text-xs font-semibold capitalize text-slate-500">{subscription.billingCycle || 'Subscription'} · ₹{Number(subscription.amount || 0).toLocaleString('en-IN')}</p></div>
+                          <span className={`inline-flex w-fit rounded-full border px-3 py-1 text-[10px] font-extrabold uppercase ${accessActive ? 'border-emerald-200 bg-emerald-50 text-emerald-700' : subscription.status === 'paused' ? 'border-amber-200 bg-amber-50 text-amber-700' : 'border-slate-200 bg-white text-slate-600'}`}>{accessActive ? 'Access active' : subscription.status || 'Inactive'}</span>
+                        </div>
+                        <div className="mt-3 grid gap-2 text-xs sm:grid-cols-2"><p className="rounded-xl bg-white p-3 text-slate-500">Access through<br /><b className="mt-1 inline-block text-slate-800">{accessUntil ? new Date(accessUntil).toLocaleDateString('en-IN') : 'Not available'}</b></p><p className="rounded-xl bg-white p-3 text-slate-500">Auto-debit<br /><b className="mt-1 inline-block text-slate-800">{subscription.cancelAtCycleEnd ? 'Stopping at cycle end' : subscription.status === 'paused' ? 'Paused' : ['active', 'authenticated'].includes(subscription.status) ? 'Enabled' : 'Inactive'}</b></p></div>
+                      </div>;
+                    })}</div>
+                  )}
+                </div>
+
+                <div className="card p-6 sm:p-8 bg-white border border-slate-100 shadow-soft">
+                  <h2 className="font-display text-xl font-extrabold text-slate-800">Online Payments & Invoices</h2>
+                  <p className="mt-1 text-sm text-slate-500">Successful Razorpay payments appear here immediately.</p>
+                  {loadingTransfers ? (
+                    <div className="flex items-center justify-center gap-2 py-10 text-slate-400"><Loader2 size={20} className="animate-spin text-brand-500" /> Loading online payments…</div>
+                  ) : onlinePayments.length === 0 ? (
+                    <div className="mt-6 rounded-2xl border-2 border-dashed border-slate-100 py-9 text-center text-slate-400"><FileText className="mx-auto mb-2 text-slate-300" size={30} /><p className="text-sm font-semibold">No successful online payments found</p></div>
+                  ) : (
+                    <div className="mt-6 space-y-3">{onlinePayments.map((payment) => {
+                      const title = payment.course?.title || payment.testSeries?.title || payment.skillSectionTitle || payment.skillModuleTitle || 'Ace2Examz purchase';
+                      const kind = payment.paymentKind === 'subscription_trial' ? 'VOD trial payment' : payment.paymentKind === 'subscription_charge' ? 'VOD subscription charge' : payment.itemType === 'test_series' ? 'Test Series' : payment.itemType?.startsWith('skill_') ? 'Skill course' : payment.course?.isPowerCourse ? 'Power Batch' : payment.course?.isVodCourse ? 'VOD Batch' : 'Course';
+                      return <div key={payment._id} className="flex flex-col gap-4 rounded-2xl border border-slate-100 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="min-w-0"><p className="text-[10px] font-extrabold uppercase tracking-wider text-brand-600">{kind}</p><h3 className="mt-1 truncate text-sm font-extrabold text-slate-800">{title}</h3><p className="mt-1 text-xs text-slate-500">Paid <b>₹{Number(payment.amount || 0).toLocaleString('en-IN')}</b> · {new Date(payment.invoiceGeneratedAt || payment.updatedAt || payment.createdAt).toLocaleDateString('en-IN')}</p>{payment.invoiceNumber && <p className="mt-1 text-[10px] font-semibold text-slate-400">Invoice {payment.invoiceNumber}</p>}</div>
+                        <button type="button" onClick={() => downloadInvoice(payment)} className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-extrabold text-slate-700 transition hover:border-brand-200 hover:text-brand-700"><Download size={14} /> Invoice</button>
+                      </div>;
+                    })}</div>
+                  )}
+                </div>
+
                 <div className="card p-6 sm:p-8 bg-white border border-slate-100 shadow-soft">
                   <h2 className="font-display text-xl font-extrabold text-slate-800">Offline & Bank Payments</h2>
                   <p className="text-slate-500 text-sm mt-1">Track and manage your requested offline enrollments.</p>
@@ -818,7 +1024,7 @@ export default function Profile() {
                     isOpen={!!activeTransferModal}
                     onClose={() => {
                       setActiveTransferModal(null);
-                      fetchTransfers();
+                      fetchBilling();
                     }}
                     itemType={activeTransferModal.itemType}
                     itemId={activeTransferModal.itemType === 'course' ? activeTransferModal.course?._id : activeTransferModal.testSeries?._id}
@@ -872,6 +1078,10 @@ export default function Profile() {
                       />
                     </div>
                   </div>
+                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                    <input type="checkbox" checked={phoneConsent} onChange={(e) => setPhoneConsent(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600" />
+                    <span className="text-[11px] font-semibold leading-5 text-slate-600">I would like to receive communication via SMS, E-mail, OBD, Google RCS, and WhatsApp regarding my services, offers, and updates.</span>
+                  </label>
                   <button
                     type="submit"
                     disabled={phoneBusy}

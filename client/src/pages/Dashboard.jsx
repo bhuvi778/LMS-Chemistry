@@ -9,7 +9,7 @@ import {
   BookOpen, GraduationCap, Coins, Flame, Video, ExternalLink,
   Calendar, Clock, ArrowRight, Play, ChevronRight, Bell, Zap,
   TrendingUp, Users, Award, Target, CheckCircle, FileText, ListTodo, ClipboardList,
-  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu
+  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu, Microscope, BrainCircuit, Sparkles
 } from 'lucide-react';
 
 const DAILY_REVIEW_DELAY_MS = 15000;
@@ -18,6 +18,7 @@ export default function Dashboard() {
   const { user } = useAuth();
   const [enrollments, setEnrollments] = useState([]);
   const [testSeriesEnrollments, setTestSeriesEnrollments] = useState([]);
+  const [skillCourses, setSkillCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [liveClasses, setLiveClasses] = useState({ ongoing: [], upcoming: [] });
   const [notifications, setNotifications] = useState([]);
@@ -111,6 +112,9 @@ export default function Dashboard() {
     api.get('/enroll/test-series/me')
       .then(r => setTestSeriesEnrollments(r.data || []))
       .catch(() => setTestSeriesEnrollments([]));
+    api.get('/skill-courses/me')
+      .then(r => setSkillCourses(r.data || []))
+      .catch(() => setSkillCourses([]));
     api.get('/admin/live-classes/all').then(r => setLiveClasses(r.data)).catch(() => {});
     api.get('/exam-countdown/active').then(r => setCountdowns(r.data || [])).catch(() => {});
     api.get('/power-courses/daily-targets').then(r => setDailyTargets(r.data || [])).catch(() => {});
@@ -176,8 +180,9 @@ export default function Dashboard() {
   const now = new Date();
   const hour = now.getHours();
   const greeting = hour < 12 ? 'Good Morning' : hour < 17 ? 'Good Afternoon' : 'Good Evening';
-  const courseEnrollments = enrollments.filter((enrollment) => !enrollment.course?.isPowerCourse);
+  const courseEnrollments = enrollments.filter((enrollment) => !enrollment.course?.isPowerCourse && !enrollment.course?.isVodCourse);
   const powerBatchEnrollments = enrollments.filter((enrollment) => enrollment.course?.isPowerCourse);
+  const vodBatchEnrollments = enrollments.filter((enrollment) => enrollment.course?.isVodCourse);
   const averageCourseProgress = courseEnrollments.length
     ? Math.round(courseEnrollments.reduce((sum, enrollment) => sum + (enrollment.progress || 0), 0) / courseEnrollments.length)
     : 0;
@@ -190,14 +195,30 @@ export default function Dashboard() {
   ];
 
   const quickLinks = [
+    { to: '/student/focus', label: 'Pomodoro', icon: Clock, color: 'from-indigo-500 to-violet-600', desc: 'Start a focused study session' },
     { to: '/student/courses', label: 'My Courses', icon: BookOpen, color: 'from-brand-500 to-indigo-600', desc: 'Continue learning' },
     { to: '/student/power-batch', label: 'Power Batch', icon: Rocket, color: 'from-fuchsia-500 to-purple-600', desc: `${powerBatchEnrollments.length} enrolled` },
+    { to: '/student/vod-batch', label: 'VOD Batch', icon: Video, color: 'from-indigo-600 to-violet-700', desc: `${vodBatchEnrollments.length} enrolled` },
     { to: '/student/test-series', label: 'Test Series', icon: ClipboardList, color: 'from-emerald-500 to-teal-600', desc: `${testSeriesEnrollments.length} enrolled` },
     { to: '/student/practice', label: 'Practice Tests', icon: Award, color: 'from-cyan-500 to-blue-600', desc: 'Test your skills' },
     { to: '/student/streak', label: 'Daily Streak', icon: Flame, color: 'from-amber-500 to-orange-600', desc: 'Maintain your streak' },
     { to: '/student/wallet', label: 'Ace Coins', icon: Coins, color: 'from-yellow-400 to-amber-500', desc: 'Earn & redeem rewards' },
     { to: '/student/refer', label: 'Refer & Earn', icon: Users, color: 'from-rose-500 to-pink-600', desc: 'Invite friends for coins' },
     { to: '/student/library', label: 'E-Library', icon: GraduationCap, color: 'from-blue-500 to-cyan-600', desc: 'Books & resources' },
+    { to: '/student/ace-skills/ai-classroom', label: 'AI Classroom', icon: Sparkles, color: 'from-cyan-500 via-blue-600 to-violet-600', desc: 'GenZ AI learning paths' },
+    ...[
+      { type: 'chem_labs', slug: 'chem-labs', label: 'Chem Labs', icon: Microscope, color: 'from-cyan-600 to-teal-600' },
+      { type: 'vedic_maths', slug: 'vedic-maths', label: 'Vedic Maths', icon: BrainCircuit, color: 'from-amber-600 to-orange-700' },
+    ].map((skill) => {
+      const enrolledSkill = skillCourses.find((course) => course.type === skill.type);
+      return {
+        to: `/student/ace-skills/${skill.slug}`,
+        label: skill.label,
+        icon: skill.icon,
+        color: skill.color,
+        desc: enrolledSkill ? `${enrolledSkill.summary?.progressPercentage || 0}% completed` : 'Explore & enroll',
+      };
+    }),
   ];
 
   const allLive = [...(liveClasses.ongoing || []), ...(liveClasses.upcoming || [])].slice(0, 3);
@@ -486,9 +507,6 @@ export default function Dashboard() {
             <h1 className="font-display text-2xl font-extrabold leading-tight sm:text-3xl">
               {user?.name?.split(' ')[0] || 'Student'} Dashboard
             </h1>
-            <p className="mt-2 text-sm font-semibold text-white/85">
-              Student ID: <span className="rounded-lg bg-white/10 px-2 py-0.5 font-mono text-xs font-bold text-white">{user?.studentId || 'N/A'}</span>
-            </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-3 py-2 text-xs font-black shadow-sm">
                 <Flame size={15} className="text-amber-300" /> {user?.streak || 0} Day Streak

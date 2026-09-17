@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { BookOpen, Clock, Download, ArrowRight, Globe, Loader2, ClipboardList, Layers } from 'lucide-react';
@@ -8,32 +8,39 @@ import LogoLoader from '../../components/LogoLoader.jsx';
 
 export default function MyTestSeries() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('enrolled');
+  const location = useLocation();
+  const studentWorkspace = location.pathname.startsWith('/student/');
+  const [activeTab, setActiveTab] = useState('all');
   const [enrollments, setEnrollments] = useState([]);
   const [allSeries, setAllSeries] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
+    let live = true;
     const fetchData = async () => {
       setLoading(true);
-      try {
-        const [enrollRes, seriesRes] = await Promise.all([
-          api.get('/enroll/test-series/me'),
-          api.get('/tests/series'),
-        ]);
-        setEnrollments(enrollRes.data || []);
-        setAllSeries(seriesRes.data || []);
-      } catch {
-        try {
-          const enrollRes = await api.get('/enroll/test-series/me');
-          setEnrollments(enrollRes.data || []);
-        } catch { /* ignore */ }
-      } finally {
-        setLoading(false);
+      setLoadError('');
+      const [seriesResult, enrollmentResult] = await Promise.all([
+        api.get('/tests/series').then((response) => ({ ok: true, data: response.data })).catch((error) => ({ ok: false, error })),
+        user
+          ? api.get('/enroll/test-series/me').then((response) => ({ ok: true, data: response.data })).catch(() => ({ ok: false, data: [] }))
+          : Promise.resolve({ ok: true, data: [] }),
+      ]);
+      if (!live) return;
+      if (seriesResult.ok) {
+        setAllSeries((seriesResult.data || []).filter((series) => series.seriesType !== 'previous_paper'));
+      } else {
+        setAllSeries([]);
+        setLoadError(seriesResult.error?.response?.data?.message || 'Test series could not be loaded.');
       }
+      setEnrollments((enrollmentResult.data || []).filter((entry) => entry.testSeries?.seriesType !== 'previous_paper'));
+      if (!user) setActiveTab('all');
+      setLoading(false);
     };
     fetchData();
-  }, []);
+    return () => { live = false; };
+  }, [user]);
 
   const enrolledSeriesIds = new Set(enrollments.map(e => String(e.testSeries?._id || e.testSeries)));
 
@@ -52,18 +59,27 @@ export default function MyTestSeries() {
   };
 
   const tabs = [
-    { key: 'enrolled', label: 'My Test Series', count: enrollments.length },
-    { key: 'all', label: 'All Series', count: allSeries.length },
+    { key: 'all', label: 'All Test Series', count: allSeries.length },
+    ...(user ? [{ key: 'enrolled', label: 'My Test Series', count: enrollments.length }] : []),
   ];
+  const seriesHref = (seriesId) => user ? `/student/test-series/${seriesId}` : `/test-series/${seriesId}`;
+  const cover = (series) => (
+    <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-brand-600 to-purple-650 flex items-center justify-center text-white">
+      <Layers size={48} className="text-white/80" />
+      {series.thumbnail && <img src={series.thumbnail} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(event) => { event.currentTarget.style.display = 'none'; }} />}
+      <span className="absolute left-3 top-3 rounded-full bg-slate-950/45 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-white backdrop-blur-md">{series.categories?.[0] || series.subject || 'Chemistry'}</span>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
+    <div className={`${studentWorkspace ? '' : 'container-x min-h-[65vh] py-10'} space-y-6`}>
       {/* Header */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="font-display text-2xl font-extrabold text-slate-800">Test Series</h1>
-          <p className="text-sm text-slate-500 mt-1">Manage your enrolled test series or explore new ones.</p>
+          <p className="text-sm text-slate-500 mt-1">{user ? 'Manage your enrolled test series or explore new ones.' : 'Explore complete exam-focused test series separately from individual practice tests.'}</p>
         </div>
+        <Link to={user ? '/student/practice' : '/tests'} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 shadow-sm transition hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700"><BookOpen size={14} /> Open Practice Tests</Link>
       </div>
 
       {/* Tab Switcher */}
@@ -92,6 +108,8 @@ export default function MyTestSeries() {
         <div className="bg-white rounded-3xl border border-slate-100 p-12 flex items-center justify-center min-h-[300px]">
           <LogoLoader size={60} text="Loading test series..." />
         </div>
+      ) : loadError ? (
+        <div className="rounded-3xl border border-rose-100 bg-white p-12 text-center shadow-sm"><Globe size={40} className="mx-auto text-rose-200" /><h3 className="mt-4 text-lg font-bold text-slate-700">Test series could not be loaded</h3><p className="mt-1 text-sm text-slate-400">{loadError}</p><button type="button" onClick={() => window.location.reload()} className="mt-5 rounded-xl bg-brand-600 px-5 py-2.5 text-xs font-bold text-white">Try Again</button></div>
       ) : activeTab === 'enrolled' ? (
         /* ── My Enrolled Test Series ── */
         enrollments.length === 0 ? (
@@ -117,12 +135,7 @@ export default function MyTestSeries() {
               return (
                 <div key={e._id} className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm flex flex-col justify-between group hover:shadow-md transition-all duration-300">
                   <div>
-                    <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-brand-500 to-purple-600 flex items-center justify-center text-white">
-                      <Layers size={48} className="text-white/80" />
-                      <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/20 backdrop-blur-md text-white text-[10px] font-bold rounded-full uppercase tracking-wider">
-                        {ts.categories?.[0] || 'Chemistry'}
-                      </span>
-                    </div>
+                    {cover(ts)}
                     <div className="p-5 space-y-3">
                       <h3 className="font-display font-extrabold text-slate-800 text-base leading-snug group-hover:text-brand-700 transition">
                         {ts.title}
@@ -144,7 +157,7 @@ export default function MyTestSeries() {
                   
                   <div className="p-5 pt-0 space-y-2">
                     <Link
-                      to={`/test-series/${ts._id}`}
+                      to={seriesHref(ts._id)}
                       className="w-full inline-flex items-center justify-center gap-2 bg-gradient-brand hover:opacity-90 text-white font-bold py-2.5 rounded-2xl text-xs shadow-soft transition-all"
                     >
                       Explore & Take Tests
@@ -177,11 +190,8 @@ export default function MyTestSeries() {
               return (
                 <div key={series._id} className="bg-white rounded-3xl border border-slate-100 overflow-hidden shadow-sm flex flex-col justify-between group hover:shadow-md transition-all duration-300">
                   <div>
-                    <div className="relative aspect-video w-full overflow-hidden bg-gradient-to-br from-brand-600 to-purple-650 flex items-center justify-center text-white">
-                      <Layers size={48} className="text-white/80" />
-                      <span className="absolute top-3 left-3 px-2.5 py-1 bg-white/20 backdrop-blur-md text-white text-[10px] font-bold rounded-full uppercase tracking-wider">
-                        {series.categories?.[0] || 'Chemistry'}
-                      </span>
+                    <div className="relative">
+                      {cover(series)}
                       {isEnrolled && (
                         <span className="absolute top-3 right-3 px-2.5 py-1 bg-emerald-500 text-white text-[10px] font-bold rounded-full">
                           Enrolled
@@ -198,21 +208,21 @@ export default function MyTestSeries() {
                         <span className="flex items-center gap-1">
                           <ClipboardList size={12} /> {series.tests?.length || 0} Tests
                         </span>
-                        <span className="font-bold text-brand-700">₹{series.price?.toLocaleString()}</span>
+                        <span className="font-bold text-brand-700">{series.isFree ? 'Free' : `₹${Number(series.price || 0).toLocaleString()}`}</span>
                       </div>
                     </div>
                   </div>
                   <div className="p-5 pt-0">
                     {isEnrolled ? (
                       <Link
-                        to={`/test-series/${series._id}`}
+                        to={seriesHref(series._id)}
                         className="w-full inline-flex items-center justify-center gap-2 bg-gradient-brand hover:opacity-90 text-white font-bold py-2.5 rounded-2xl text-xs shadow-soft transition-all"
                       >
                         Explore & Take Tests
                       </Link>
                     ) : (
                       <Link
-                        to={`/test-series/${series._id}`}
+                        to={seriesHref(series._id)}
                         className="w-full inline-flex items-center justify-center gap-2 border border-brand-200 text-brand-700 hover:bg-brand-50 font-bold py-2.5 rounded-2xl text-xs transition-all"
                       >
                         View Details & Enroll <ArrowRight size={13} />

@@ -2,6 +2,8 @@ import asyncHandler from 'express-async-handler';
 import Enrollment from '../models/Enrollment.js';
 import Course from '../models/Course.js';
 import WatchHistory from '../models/WatchHistory.js';
+import { normalizeWatchHistoryUpdate } from '../utils/watchHistory.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 
 const calculateValidityEndDate = (validitySystem) => {
   if (!validitySystem || validitySystem.type === 'lifetime') return null;
@@ -28,6 +30,12 @@ export const enrollInCourse = asyncHandler(async (req, res) => {
   if (course.isAdmissionClosed) {
     res.status(400);
     throw new Error('This batch admission has been closed.');
+  }
+  if (!course.isFree && req.user.role !== 'admin') {
+    res.status(403);
+    throw new Error(course.isVodCourse
+      ? 'Please activate a Monthly or Quarterly VOD subscription to enroll'
+      : 'Please complete payment checkout to enroll in this course');
   }
   const existing = await Enrollment.findOne({ student: req.user._id, course: courseId });
   if (existing) {
@@ -127,7 +135,7 @@ export const checkEnrollment = asyncHandler(async (req, res) => {
   if (exists) {
     await autoResumeEnrollmentIfNeeded(exists);
   }
-  const isEnrolled = exists && (!exists.validUntil || new Date() <= new Date(exists.validUntil));
+  const isEnrolled = isEnrollmentActive(exists);
   res.json({ enrolled: !!isEnrolled, enrollment: exists });
 });
 
@@ -229,7 +237,7 @@ export const resumeEnrollment = asyncHandler(async (req, res) => {
 });
 
 export const updateWatchHistory = asyncHandler(async (req, res) => {
-  const { courseId, videoUrl, videoTitle, incrementSeconds } = req.body;
+  const { courseId, videoUrl, videoTitle, incrementSeconds, completed, totalDuration } = req.body;
   const studentId = req.user._id;
 
   if (!courseId || !videoUrl || !videoTitle) {
@@ -237,13 +245,13 @@ export const updateWatchHistory = asyncHandler(async (req, res) => {
     throw new Error('Missing required fields');
   }
 
-  const seconds = Number(incrementSeconds) || 0;
+  const { seconds, set } = normalizeWatchHistoryUpdate({ videoTitle, incrementSeconds, completed, totalDuration });
 
   const history = await WatchHistory.findOneAndUpdate(
     { student: studentId, course: courseId, videoUrl },
     {
       $inc: { watchedDuration: seconds },
-      $set: { videoTitle, lastWatchedAt: new Date() }
+      $set: set,
     },
     { upsert: true, new: true }
   );

@@ -62,6 +62,7 @@ const courseSchema = new mongoose.Schema(
     description: { type: String, default: '' }, // HTML from rich-text editor
     price: { type: Number, required: true, default: 0 },
     mrp: { type: Number, default: 0 },
+    isFree: { type: Boolean, default: false },
     plans: {
       batch: {
         name: { type: String, default: 'Starter Plan' },
@@ -84,6 +85,7 @@ const courseSchema = new mongoose.Schema(
         seatsReserved: { type: Number, default: 0 },
         courses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
         powerCourses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
+        vodCourses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
         testSeries: [{ type: mongoose.Schema.Types.ObjectId, ref: 'TestSeries' }],
       },
     },
@@ -108,6 +110,31 @@ const courseSchema = new mongoose.Schema(
     },
     // Power Course configuration
     isPowerCourse: { type: Boolean, default: false },
+    // Guided Video-on-Demand Batch configuration. VOD reuses course plans,
+    // enrollment, validity and payments but exposes recorded content only.
+    isVodCourse: { type: Boolean, default: false, index: true },
+    // Recurring VOD billing. Razorpay Plan IDs are generated lazily when the
+    // first student starts a subscription and regenerated after a price change.
+    vodSubscription: {
+      enabled: { type: Boolean, default: true },
+      trial: {
+        enabled: { type: Boolean, default: true },
+        days: { type: Number, min: 0, max: 30, default: 3 },
+        price: { type: Number, min: 0, default: 1 },
+      },
+      monthly: {
+        enabled: { type: Boolean, default: true },
+        price: { type: Number, min: 0, default: 0 },
+        razorpayPlanId: { type: String, default: '' },
+        razorpayPlanAmount: { type: Number, min: 0, default: 0 },
+      },
+      quarterly: {
+        enabled: { type: Boolean, default: true },
+        price: { type: Number, min: 0, default: 0 },
+        razorpayPlanId: { type: String, default: '' },
+        razorpayPlanAmount: { type: Number, min: 0, default: 0 },
+      },
+    },
     powerCourseType: {
       type: String,
       enum: ['micro', 'mini', 'crash', 'other'],
@@ -174,6 +201,7 @@ const courseSchema = new mongoose.Schema(
     isCombo: { type: Boolean, default: false },
     comboDescription: { type: String, default: '' },
     comboCourses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
+    comboVodCourses: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Course' }],
     comboTestSeries: [{ type: mongoose.Schema.Types.ObjectId, ref: 'TestSeries' }],
     allowUpgrade: { type: Boolean, default: false },
     allowExtendValidity: { type: Boolean, default: false },

@@ -6,7 +6,7 @@ import { Search, X } from 'lucide-react';
 
 const CAT_ICONS = ['📘', '🧪', '⚗️', '🔬', '📐', '🧬', '🔭', '💡', '📊', '🎯'];
 
-export default function Courses() {
+export default function Courses({ vodOnly = false }) {
   const [params, setParams] = useSearchParams();
   const [categories, setCategories] = useState([]);
   const [courses, setCourses] = useState([]);
@@ -26,6 +26,7 @@ export default function Courses() {
     const qs = new URLSearchParams();
     if (category !== 'ALL') qs.set('category', category);
     if (q) qs.set('q', q);
+    if (vodOnly) qs.set('isVodCourse', 'true');
     api
       .get(`/courses?${qs}`)
       .then((r) => {
@@ -33,7 +34,7 @@ export default function Courses() {
         setComboCourses(r.data.filter((c) => c.isCombo === true));
       })
       .finally(() => setLoading(false));
-  }, [category, q]);
+  }, [category, q, vodOnly]);
 
   const setParam = (k, v) => {
     const next = new URLSearchParams(params);
@@ -62,10 +63,9 @@ export default function Courses() {
   });
 
   const TYPE_FILTERS = [
-    { k: 'ALL', l: '📚 All Courses' },
-    { k: 'LIVE', l: '🔴 Live Courses' },
-    { k: 'RECORDED', l: '🎬 Recorded Courses' },
-    { k: 'FREE', l: '🆓 Free Courses' },
+    { k: 'ALL', l: vodOnly ? '🎬 All VOD Batch' : '📚 All Courses' },
+    ...(!vodOnly ? [{ k: 'LIVE', l: '🔴 Live Courses' }, { k: 'RECORDED', l: '🎬 Recorded Courses' }] : []),
+    { k: 'FREE', l: vodOnly ? '🆓 Free VOD' : '🆓 Free Courses' },
   ];
 
   return (
@@ -73,16 +73,16 @@ export default function Courses() {
       <section className="bg-gradient-soft py-14">
         <div className="container-x">
           <h1 className="font-display text-4xl font-extrabold text-slate-900">
-            All <span className="gradient-text">Courses</span>
+            {vodOnly ? <>Guided <span className="gradient-text">VOD Batch</span></> : <>All <span className="gradient-text">Courses</span></>}
           </h1>
           <p className="text-slate-600 mt-2">
-            Handpicked Chemistry courses for CBSE, JEE, NEET and more.
+            {vodOnly ? 'Recorded learning with Video Lectures, notes and tests—free or Monthly / Quarterly subscription access.' : 'Handpicked Chemistry courses for CBSE, JEE, NEET and more.'}
           </p>
           <div className="mt-6 max-w-xl relative">
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
             <input
               className="input !pl-11"
-              placeholder="Search courses (e.g. JEE, Organic, NEET)…"
+              placeholder={vodOnly ? 'Search VOD Batch…' : 'Search courses (e.g. JEE, Organic, NEET)…'}
               value={q}
               onChange={(e) => setParam('q', e.target.value)}
             />
@@ -186,7 +186,7 @@ export default function Courses() {
           )}
 
           {/* Combo Packages Section */}
-          <div className="mt-16 border-t border-slate-100 pt-12">
+          {!vodOnly && <div className="mt-16 border-t border-slate-100 pt-12">
             <h2 className="font-display text-2xl font-bold text-slate-800 mb-2">
               📦 Combo Courses
             </h2>
@@ -201,7 +201,7 @@ export default function Courses() {
                 ))}
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </section>
     </div>

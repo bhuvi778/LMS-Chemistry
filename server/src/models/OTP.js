@@ -4,6 +4,8 @@ const otpSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     email: { type: String, required: true, lowercase: true },
+    target: { type: String, default: '' },
+    channel: { type: String, enum: ['', 'email', 'whatsapp'], default: '' },
     codeHash: { type: String, required: true }, // bcrypt hash of 6-digit code
     expiresAt: { type: Date, required: true },
     used: { type: Boolean, default: false },

@@ -1,7 +1,7 @@
 import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api/client.js';
-import { Atom, Menu, X, LogOut, LayoutDashboard, ShieldCheck, UserCircle, BookOpen, Trophy, Info, Home, User, Clock, ClipboardList, BookMarked, HelpCircle, ChevronDown, Rss, Mail, Crown, Zap } from 'lucide-react';
+import { Atom, Menu, X, LogOut, LayoutDashboard, ShieldCheck, UserCircle, BookOpen, Trophy, Info, Home, User, Clock, ClipboardList, BookMarked, HelpCircle, ChevronDown, Rss, Mail, Crown, Zap, Video, Layers, Store } from 'lucide-react';
 import { useState, useEffect, useRef } from 'react';
 import NotificationBell from './NotificationBell.jsx';
 import ThemeToggle from './ThemeToggle.jsx';
@@ -11,12 +11,16 @@ const links = [
   { to: '/', label: 'Home', icon: Home },
   { to: '/courses', label: 'Courses', icon: BookOpen },
   { to: '/ebooks', label: 'E-Books', icon: BookMarked },
-  { to: '/tests', label: 'Test Series', icon: ClipboardList },
+  { to: '/tests', label: 'Practice', icon: ClipboardList },
+  { to: '/test-series', label: 'Test Series', icon: Layers },
   { to: '/power-batch', label: 'Power Batch', icon: Zap },
-  { to: '/feed', label: 'Feed', icon: Rss },
+  { to: '/vod-batch', label: 'VOD Batch', icon: Video },
+  { to: '/ace-store', label: 'Ace E- Store', icon: Store },
 ];
 
 const moreLinks = [
+  { to: '/feed', label: 'Feed', icon: Rss },
+  { to: '/verify-certificate', label: 'Verify Certificate', icon: ShieldCheck },
   { to: '/results', label: 'Results', icon: Trophy },
   { to: '/about', label: 'About', icon: Info },
   { to: '/contact', label: 'Contact Us', icon: Mail },
@@ -216,18 +220,13 @@ export default function Navbar() {
               </button>
               {menu && (
                 <div
-                  className="absolute right-0 mt-2 w-60 bg-white rounded-xl shadow-xl border border-slate-100 overflow-hidden z-50"
+                  className="absolute right-0 top-full mt-2 w-60 bg-white rounded-xl shadow-xl border border-slate-100 overflow-hidden z-50"
                 >
                   <div className="p-3 bg-gradient-soft border-b border-slate-100">
                     <div className="text-xs text-slate-500">Signed in as</div>
                     <div className="font-semibold text-slate-800 text-sm truncate">
                       {user.email}
                     </div>
-                    {user.studentId && (
-                      <div className="text-[11px] text-brand-700 font-semibold mt-0.5 font-mono">
-                        ID: {user.studentId}
-                      </div>
-                    )}
                   </div>
                   <Link
                     to="/student/profile"
@@ -235,6 +234,13 @@ export default function Navbar() {
                     className="flex items-center gap-2 px-4 py-2.5 hover:bg-slate-50 text-sm"
                   >
                     <UserCircle size={16} /> My Profile
+                  </Link>
+                  <Link
+                    to="/verify-certificate"
+                    onClick={() => setMenu(false)}
+                    className="flex items-center gap-2 px-4 py-2.5 hover:bg-emerald-50 text-sm text-emerald-700"
+                  >
+                    <ShieldCheck size={16} /> Verify Certificate
                   </Link>
                   {user.role !== 'admin' && (
                     <Link

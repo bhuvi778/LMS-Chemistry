@@ -35,7 +35,15 @@ export default function AskDoubt() {
 
   useEffect(() => {
     load();
-    api.get('/enroll/me').then((r) => setCourses(r.data.map((e) => e.course).filter(Boolean))).catch(() => {});
+    api.get('/enroll/me').then((r) => setCourses(r.data
+      .filter((enrollment) => enrollment.paymentStatus === 'paid'
+        && !enrollment.isPaused
+        && (!enrollment.validUntil || new Date(enrollment.validUntil) >= new Date())
+        && enrollment.course
+        && !enrollment.course.isVodCourse
+        && !enrollment.course.isPowerCourse
+        && !enrollment.course.isFree)
+      .map((enrollment) => enrollment.course))).catch(() => {});
   }, []);
 
   const submit = async (e) => {
@@ -69,6 +77,7 @@ export default function AskDoubt() {
   const filtered = filter === 'all' ? doubts : doubts.filter((d) => d.status === filter);
 
   const quotaExceeded = usage.limit !== -1 && usage.remaining <= 0;
+  const hasDoubtAccess = usage.planType !== 'none';
 
   return (
     <div>
@@ -104,15 +113,19 @@ export default function AskDoubt() {
           </div>
           <button
             onClick={() => {
+              if (!hasDoubtAccess) {
+                toast.error('Ask Doubts is available with a paid Standard Starter, Pro or Infinity course. VOD Batch does not unlock this benefit.');
+                return;
+              }
               if (quotaExceeded) {
                 toast.error(`Daily doubt limit reached! Your ${usage.planType === 'pro' ? 'Pro Plan' : 'Starter Plan'} only allows ${usage.limit} doubt(s) per day. Upgrade to a higher plan for more doubts!`);
                 return;
               }
               setShowForm((v) => !v);
             }}
-            disabled={quotaExceeded}
+            disabled={!hasDoubtAccess || quotaExceeded}
             className={`btn-primary flex items-center gap-2 ${
-              quotaExceeded ? 'opacity-50 cursor-not-allowed bg-slate-400 border-slate-400 hover:bg-slate-400' : ''
+              !hasDoubtAccess || quotaExceeded ? 'opacity-50 cursor-not-allowed bg-slate-400 border-slate-400 hover:bg-slate-400' : ''
             }`}
           >
             <Plus size={16} /> Ask New Doubt
@@ -122,6 +135,7 @@ export default function AskDoubt() {
 
       <section className="section">
         <div className="container-x max-w-3xl">
+          {!hasDoubtAccess && <div className="mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"><p className="font-extrabold">Ask Doubts is not included with VOD Batch.</p><p className="mt-1 text-xs leading-5 text-amber-700">Activate a paid Standard Starter, Pro or Infinity course to submit expert doubts. Your VOD videos, notes and tests remain available normally.</p></div>}
           {/* New Doubt Form */}
           {showForm && (
             <div className="card p-6 mb-8 border-2 border-brand-200 bg-brand-50/30">

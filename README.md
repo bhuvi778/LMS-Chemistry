@@ -25,6 +25,20 @@ A full-stack, modern LMS dedicated to **Chemistry** preparation for competitive 
 - View all **Students** and their enrollments.
 - Dashboard analytics (counts).
 
+### Progressive Web App (PWA)
+
+- Installable on Android, iOS, Windows, macOS and ChromeOS.
+- Versioned app-shell precache with an offline fallback and connection status UI.
+- Safe cache policy: API, authentication, live classes, uploads, payments and test requests stay network-only.
+- In-app install prompt, iOS Add to Home Screen guidance and controlled update prompt.
+- One root service worker shared with Firebase Cloud Messaging to avoid registration conflicts.
+
+Production must use HTTPS (localhost is the only browser exception). The web server must serve
+`manifest.webmanifest` as `application/manifest+json`, serve `pwa-sw.js` from the domain root,
+and fall back unknown frontend paths to `index.html`. An Apache `.htaccess` is included in the
+client build. For Nginx, use `try_files $uri $uri/ /index.html;` and disable caching for
+`/pwa-sw.js` and `/manifest.webmanifest`.
+
 ## Project Structure
 
 ```
@@ -86,6 +100,16 @@ npm run dev                # starts on http://localhost:5173
 | GET  | `/api/enroll/me` | My enrollments |
 | GET  | `/api/admin/students` | **Admin** all students w/ enrollments |
 | GET/POST/DELETE | `/api/content/:type` | Banners, toppers, reviews, videos, highlights |
+
+### Razorpay VOD subscriptions
+
+Paid VOD batches use Razorpay Subscriptions with Monthly or Quarterly billing. The default paid trial is 3 days for ₹1 and is collected as an upfront add-on while the recurring mandate is authenticated.
+
+Set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, and `RAZORPAY_WEBHOOK_SECRET` in `server/.env`. In the Razorpay Dashboard, create a webhook pointing to:
+
+`https://app.ace2examz.com/api/payment/razorpay/webhook`
+
+Use the same webhook secret and enable these subscription events: `subscription.authenticated`, `subscription.activated`, `subscription.charged`, `subscription.pending`, `subscription.halted`, `subscription.paused`, `subscription.cancelled`, `subscription.completed`, and `subscription.expired`.
 
 ## License
 MIT

@@ -1,9 +1,40 @@
 import asyncHandler from 'express-async-handler';
 import CourseSubject from '../models/CourseSubject.js';
 import Enrollment from '../models/Enrollment.js';
+import Course from '../models/Course.js';
 
 // Free preview: first N items per content type shown to non-enrolled users
 const FREE_PREVIEW_COUNT = 0;
+const VOD_ALLOWED_TYPES = new Set(['videoClasses', 'classNotes', 'tests']);
+const isVodVideoUrl = (value = '') => {
+  if (!value) return true;
+  try {
+    const host = new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+    return host === 'youtu.be' || host === 'youtube.com' || host.endsWith('.youtube.com')
+      || host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com')
+      || host === 'mediadelivery.net' || host.endsWith('.mediadelivery.net')
+      || host === 'bunny.net' || host.endsWith('.bunny.net')
+      || host === 'bunnycdn.com' || host.endsWith('.bunnycdn.com')
+      || host === 'b-cdn.net' || host.endsWith('.b-cdn.net');
+  } catch {
+    return false;
+  }
+};
+const normalizeVodChapter = (payload = {}) => {
+  const next = { ...payload };
+  const forbidden = ['dpps', 'pyqs', 'dppPdfs', 'dppVideos', 'studyMaterials', 'assignmentsPdfs', 'assignmentsVideos'];
+  forbidden.forEach((key) => { next[key] = []; });
+  Object.keys(next).forEach((key) => {
+    if (Array.isArray(next[key]) && !VOD_ALLOWED_TYPES.has(key) && !['title', 'order'].includes(key)) next[key] = [];
+  });
+  const invalidVideo = (next.videoClasses || []).find((item) => !isVodVideoUrl(item.videoUrl));
+  if (invalidVideo) {
+    const error = new Error(`“${invalidVideo.title || 'Recorded video'}” must use a YouTube or Bunny.net URL`);
+    error.statusCode = 400;
+    throw error;
+  }
+  return next;
+};
 
 function applyPreview(subject) {
   const cloned = JSON.parse(JSON.stringify(subject));
@@ -47,6 +78,7 @@ export const getSubjects = asyncHandler(async (req, res) => {
       const enroll = await Enrollment.findOne({
         student: req.user._id,
         course: courseId,
+        paymentStatus: 'paid',
       });
       isEnrolled = enroll && (!enroll.validUntil || new Date() <= new Date(enroll.validUntil));
     }
@@ -95,7 +127,8 @@ export const adminDeleteSubject = asyncHandler(async (req, res) => {
 export const adminAddChapter = asyncHandler(async (req, res) => {
   const subject = await CourseSubject.findById(req.params.subjectId);
   if (!subject) { res.status(404); throw new Error('Subject not found'); }
-  subject.chapters.push(req.body);
+  const isVod = await Course.exists({ _id: subject.course, isVodCourse: true });
+  subject.chapters.push(isVod ? normalizeVodChapter(req.body) : req.body);
   await subject.save();
   res.status(201).json(subject.chapters[subject.chapters.length - 1]);
 });
@@ -105,7 +138,8 @@ export const adminUpdateChapter = asyncHandler(async (req, res) => {
   if (!subject) { res.status(404); throw new Error('Subject not found'); }
   const chapter = subject.chapters.id(req.params.chapterId);
   if (!chapter) { res.status(404); throw new Error('Chapter not found'); }
-  Object.assign(chapter, req.body);
+  const isVod = await Course.exists({ _id: subject.course, isVodCourse: true });
+  Object.assign(chapter, isVod ? normalizeVodChapter(req.body) : req.body);
   await subject.save();
   res.json(chapter);
 });

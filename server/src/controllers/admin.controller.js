@@ -14,6 +14,9 @@ import Test from '../models/Test.js';
 import TestAttempt from '../models/TestAttempt.js';
 import SystemSetting from '../models/SystemSetting.js';
 import PowerCourseProgress from '../models/PowerCourseProgress.js';
+import SkillCourse from '../models/SkillCourse.js';
+import SkillCourseProgress from '../models/SkillCourseProgress.js';
+import VodSubscription from '../models/VodSubscription.js';
 import { notifyMany } from './notification.controller.js';
 import { signToken } from '../middleware/auth.js';
 import { sendPasswordResetEmail } from '../services/email.js';
@@ -31,6 +34,12 @@ const calculateValidityEndDate = (validitySystem) => {
     return d;
   }
   return null;
+};
+
+const calculateVodAdminAccessEnd = (billingCycle) => {
+  const end = new Date();
+  end.setMonth(end.getMonth() + (billingCycle === 'quarterly' ? 3 : 1));
+  return end;
 };
 
 const openAudienceFilter = {
@@ -58,11 +67,27 @@ const studentLiveClassAccessFilter = (studentId, courseIds = []) => ({
   ],
 });
 
+const adminAccountPayload = (user) => ({
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  phone: user.phone || '',
+  role: user.role,
+  createdAt: user.createdAt,
+});
+
+const getBearerToken = (req) => {
+  const auth = req.headers.authorization || '';
+  return auth.startsWith('Bearer ') ? auth.split(' ')[1] : '';
+};
+
 export const stats = asyncHandler(async (_req, res) => {
-  const [students, courses, powerBatches, testSeries, tests, enrollments, testSeriesEnrollments, revenueAgg, testSeriesRevenueAgg, enrollmentTypeAgg, downloadSetting] = await Promise.all([
+  const [students, verifiedStudents, courses, powerBatches, vodBatches, testSeries, tests, enrollments, testSeriesEnrollments, revenueAgg, testSeriesRevenueAgg, enrollmentTypeAgg, downloadSetting] = await Promise.all([
     User.countDocuments({ role: 'student' }),
-    Course.countDocuments({ isPowerCourse: { $ne: true } }),
+    User.countDocuments({ role: 'student', verifiedStudent: true }),
+    Course.countDocuments({ isPowerCourse: { $ne: true }, isVodCourse: { $ne: true } }),
     Course.countDocuments({ isPowerCourse: true }),
+    Course.countDocuments({ isVodCourse: true, isPowerCourse: { $ne: true } }),
     TestSeries.countDocuments(),
     Test.countDocuments(),
     Enrollment.countDocuments(),
@@ -77,7 +102,7 @@ export const stats = asyncHandler(async (_req, res) => {
       { $unwind: { path: '$courseDoc', preserveNullAndEmptyArrays: true } },
       {
         $group: {
-          _id: { $cond: ['$courseDoc.isPowerCourse', 'powerBatch', 'course'] },
+          _id: { $cond: ['$courseDoc.isPowerCourse', 'powerBatch', { $cond: ['$courseDoc.isVodCourse', 'vodBatch', 'course'] }] },
           enrollments: { $sum: 1 },
           revenue: { $sum: '$pricePaid' },
         },
@@ -91,27 +116,263 @@ export const stats = asyncHandler(async (_req, res) => {
   }, {});
   res.json({
     students,
+    verifiedStudents,
     courses,
     powerBatches,
+    vodBatches,
     testSeries,
     tests,
-    allCourses: courses + powerBatches,
+    allCourses: courses + powerBatches + vodBatches,
     enrollments,
     testSeriesEnrollments,
     courseEnrollments: typeMap.course?.enrollments || 0,
     powerBatchEnrollments: typeMap.powerBatch?.enrollments || 0,
+    vodBatchEnrollments: typeMap.vodBatch?.enrollments || 0,
     revenue: revenueAgg[0]?.total || 0,
     testSeriesRevenue: testSeriesRevenueAgg[0]?.total || 0,
     courseRevenue: typeMap.course?.revenue || 0,
     powerBatchRevenue: typeMap.powerBatch?.revenue || 0,
+    vodBatchRevenue: typeMap.vodBatch?.revenue || 0,
     appDownloads: downloadSetting ? Number(downloadSetting.value || 0) : 0,
   });
 });
 
+const buildVodAnalytics = async ({ sixMonthsAgo }) => {
+  const now = new Date();
+  const sevenDaysFromNow = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
+  const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
+  const activeStatuses = ['authenticated', 'active'];
+  const attentionStatuses = ['pending', 'halted', 'paused'];
+
+  const [
+    catalogRows,
+    accessRows,
+    subscriptionRows,
+    statusSplit,
+    cycleSplit,
+    revenueRows,
+    monthlyRevenueRows,
+    topEnrollmentRows,
+    subscriptionsByCourse,
+  ] = await Promise.all([
+    Course.aggregate([
+      { $match: { isVodCourse: true, isPowerCourse: { $ne: true } } },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          published: { $sum: { $cond: [{ $eq: ['$isPublished', true] }, 1, 0] } },
+          free: { $sum: { $cond: [{ $eq: ['$isFree', true] }, 1, 0] } },
+          paid: { $sum: { $cond: [{ $ne: ['$isFree', true] }, 1, 0] } },
+        },
+      },
+    ]),
+    Enrollment.aggregate([
+      { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
+      { $unwind: '$courseDoc' },
+      { $match: { 'courseDoc.isVodCourse': true, 'courseDoc.isPowerCourse': { $ne: true }, paymentStatus: 'paid' } },
+      {
+        $group: {
+          _id: null,
+          enrollments: { $sum: 1 },
+          students: { $addToSet: '$student' },
+          activeAccess: {
+            $sum: {
+              $cond: [
+                { $or: [{ $eq: ['$validUntil', null] }, { $gte: ['$validUntil', now] }] },
+                1,
+                0,
+              ],
+            },
+          },
+          subscriptionAccess: { $sum: { $cond: [{ $eq: ['$accessMode', 'subscription'] }, 1, 0] } },
+          avgProgress: { $avg: { $ifNull: ['$progress', 0] } },
+        },
+      },
+    ]),
+    VodSubscription.aggregate([
+      {
+        $group: {
+          _id: null,
+          total: { $sum: 1 },
+          active: { $sum: { $cond: [{ $in: ['$status', activeStatuses] }, 1, 0] } },
+          trialUsers: {
+            $sum: {
+              $cond: [
+                { $and: [{ $in: ['$status', activeStatuses] }, '$trialEnabled', { $gt: ['$trialEndsAt', now] }] },
+                1,
+                0,
+              ],
+            },
+          },
+          cancelAtCycleEnd: {
+            $sum: { $cond: [{ $and: [{ $in: ['$status', activeStatuses] }, '$cancelAtCycleEnd'] }, 1, 0] },
+          },
+          needsAttention: { $sum: { $cond: [{ $in: ['$status', attentionStatuses] }, 1, 0] } },
+          cancelled: { $sum: { $cond: [{ $in: ['$status', ['cancelled', 'expired', 'completed']] }, 1, 0] } },
+          expiringSoon: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $in: ['$status', activeStatuses] },
+                    { $gte: [{ $ifNull: ['$currentEnd', '$trialEndsAt'] }, now] },
+                    { $lte: [{ $ifNull: ['$currentEnd', '$trialEndsAt'] }, sevenDaysFromNow] },
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
+          },
+          estimatedMrr: {
+            $sum: {
+              $cond: [
+                { $in: ['$status', activeStatuses] },
+                { $cond: [{ $eq: ['$billingCycle', 'quarterly'] }, { $divide: ['$amount', 3] }, '$amount'] },
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
+    VodSubscription.aggregate([
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+      { $sort: { count: -1 } },
+    ]),
+    VodSubscription.aggregate([
+      { $match: { status: { $in: activeStatuses } } },
+      { $group: { _id: '$billingCycle', count: { $sum: 1 }, amount: { $sum: '$amount' } } },
+      { $sort: { _id: 1 } },
+    ]),
+    Payment.aggregate([
+      { $match: { status: 'paid', razorpaySubscriptionId: { $nin: ['', null] } } },
+      {
+        $group: {
+          _id: null,
+          collectedRevenue: { $sum: '$amount' },
+          successfulPayments: { $sum: 1 },
+          trialRevenue: { $sum: { $cond: [{ $eq: ['$paymentKind', 'subscription_trial'] }, '$amount', 0] } },
+          recurringRevenue: { $sum: { $cond: [{ $eq: ['$paymentKind', 'subscription_charge'] }, '$amount', 0] } },
+          last30DaysRevenue: { $sum: { $cond: [{ $gte: ['$createdAt', thirtyDaysAgo] }, '$amount', 0] } },
+        },
+      },
+    ]),
+    Payment.aggregate([
+      { $match: { status: 'paid', razorpaySubscriptionId: { $nin: ['', null] }, createdAt: { $gte: sixMonthsAgo } } },
+      {
+        $group: {
+          _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } },
+          revenue: { $sum: '$amount' },
+          payments: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
+    Enrollment.aggregate([
+      { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
+      { $unwind: '$courseDoc' },
+      { $match: { 'courseDoc.isVodCourse': true, 'courseDoc.isPowerCourse': { $ne: true }, paymentStatus: 'paid' } },
+      {
+        $group: {
+          _id: '$course',
+          title: { $first: '$courseDoc.title' },
+          category: { $first: '$courseDoc.category' },
+          published: { $first: '$courseDoc.isPublished' },
+          enrollmentCount: { $sum: 1 },
+          activeAccess: {
+            $sum: { $cond: [{ $or: [{ $eq: ['$validUntil', null] }, { $gte: ['$validUntil', now] }] }, 1, 0] },
+          },
+          revenue: { $sum: '$pricePaid' },
+          avgProgress: { $avg: { $ifNull: ['$progress', 0] } },
+        },
+      },
+      { $sort: { enrollmentCount: -1, revenue: -1 } },
+      { $limit: 5 },
+    ]),
+    VodSubscription.aggregate([
+      {
+        $group: {
+          _id: '$course',
+          subscriptions: { $sum: 1 },
+          activeSubscriptions: { $sum: { $cond: [{ $in: ['$status', activeStatuses] }, 1, 0] } },
+        },
+      },
+    ]),
+  ]);
+
+  const monthMap = Object.fromEntries(monthlyRevenueRows.map((row) => [row._id, row]));
+  const monthlyRevenue = [];
+  for (let i = 5; i >= 0; i--) {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - i);
+    const key = date.toISOString().slice(0, 7);
+    const row = monthMap[key] || {};
+    monthlyRevenue.push({
+      month: date.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' }),
+      revenue: row.revenue || 0,
+      payments: row.payments || 0,
+    });
+  }
+
+  const subscriptionCourseMap = new Map(subscriptionsByCourse.map((row) => [String(row._id), row]));
+  const catalog = catalogRows[0] || {};
+  const access = accessRows[0] || {};
+  const subscriptions = subscriptionRows[0] || {};
+  const revenue = revenueRows[0] || {};
+
+  return {
+    catalog: {
+      total: catalog.total || 0,
+      published: catalog.published || 0,
+      free: catalog.free || 0,
+      paid: catalog.paid || 0,
+    },
+    access: {
+      enrollments: access.enrollments || 0,
+      uniqueStudents: access.students?.length || 0,
+      activeAccess: access.activeAccess || 0,
+      subscriptionAccess: access.subscriptionAccess || 0,
+      avgProgress: Math.round(access.avgProgress || 0),
+    },
+    subscriptions: {
+      total: subscriptions.total || 0,
+      active: subscriptions.active || 0,
+      trialUsers: subscriptions.trialUsers || 0,
+      cancelAtCycleEnd: subscriptions.cancelAtCycleEnd || 0,
+      needsAttention: subscriptions.needsAttention || 0,
+      cancelled: subscriptions.cancelled || 0,
+      expiringSoon: subscriptions.expiringSoon || 0,
+      estimatedMrr: Math.round((subscriptions.estimatedMrr || 0) * 100) / 100,
+    },
+    revenue: {
+      collected: revenue.collectedRevenue || 0,
+      recurring: revenue.recurringRevenue || 0,
+      trial: revenue.trialRevenue || 0,
+      last30Days: revenue.last30DaysRevenue || 0,
+      successfulPayments: revenue.successfulPayments || 0,
+    },
+    statusSplit: statusSplit.map((row) => ({ status: row._id || 'unknown', count: row.count })),
+    cycleSplit: cycleSplit.map((row) => ({ cycle: row._id || 'unknown', count: row.count, amount: row.amount || 0 })),
+    monthlyRevenue,
+    topBatches: topEnrollmentRows.map((row) => {
+      const subscriptionData = subscriptionCourseMap.get(String(row._id)) || {};
+      return {
+        ...row,
+        avgProgress: Math.round(row.avgProgress || 0),
+        subscriptions: subscriptionData.subscriptions || 0,
+        activeSubscriptions: subscriptionData.activeSubscriptions || 0,
+      };
+    }),
+  };
+};
+
 export const statsDetail = asyncHandler(async (_req, res) => {
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const sixMonthsAgo = new Date(Date.now() - 180 * 24 * 60 * 60 * 1000);
-  const courseTypeExpr = { $cond: ['$courseDoc.isPowerCourse', 'powerBatch', 'course'] };
+  const courseTypeExpr = { $cond: ['$courseDoc.isPowerCourse', 'powerBatch', { $cond: ['$courseDoc.isVodCourse', 'vodBatch', 'course'] }] };
 
   const [
     enrollmentsByCat,
@@ -137,11 +398,12 @@ export const statsDetail = asyncHandler(async (_req, res) => {
     topTestSeries,
     testAttemptAgg,
     dailyTargetAttemptAgg,
+    vodAnalytics,
   ] = await Promise.all([
     Enrollment.aggregate([
       { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
       { $unwind: { path: '$courseDoc', preserveNullAndEmptyArrays: true } },
-      { $match: { 'courseDoc.isPowerCourse': { $ne: true } } },
+      { $match: { 'courseDoc.isPowerCourse': { $ne: true }, 'courseDoc.isVodCourse': { $ne: true } } },
       { $group: { _id: '$courseDoc.category', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]),
@@ -180,7 +442,7 @@ export const statsDetail = asyncHandler(async (_req, res) => {
     Enrollment.aggregate([
       { $lookup: { from: 'courses', localField: 'course', foreignField: '_id', as: 'courseDoc' } },
       { $unwind: { path: '$courseDoc', preserveNullAndEmptyArrays: true } },
-      { $match: { 'courseDoc.isPowerCourse': { $ne: true } } },
+      { $match: { 'courseDoc.isPowerCourse': { $ne: true }, 'courseDoc.isVodCourse': { $ne: true } } },
       { $group: { _id: '$course', enrollmentCount: { $sum: 1 }, revenue: { $sum: '$pricePaid' } } },
       { $sort: { enrollmentCount: -1 } },
       { $limit: 5 },
@@ -215,7 +477,7 @@ export const statsDetail = asyncHandler(async (_req, res) => {
         },
       },
     ]),
-    Course.countDocuments({ isPublished: true, isPowerCourse: { $ne: true } }),
+    Course.countDocuments({ isPublished: true, isPowerCourse: { $ne: true }, isVodCourse: { $ne: true } }),
     Course.countDocuments({ isPublished: true, isPowerCourse: true }),
     // Monthly revenue for last 6 months
     Payment.aggregate([
@@ -383,6 +645,7 @@ export const statsDetail = asyncHandler(async (_req, res) => {
         },
       },
     ]),
+    buildVodAnalytics({ sixMonthsAgo }),
   ]);
 
   // Fill missing days in last 7
@@ -501,6 +764,7 @@ export const statsDetail = asyncHandler(async (_req, res) => {
       categorySplit: testSeriesCategorySplit,
       topItems: topTestSeries,
     },
+    vodAnalytics,
     doubtStats,
   });
 });
@@ -509,9 +773,11 @@ export const allStudents = asyncHandler(async (_req, res) => {
   const TestSeriesEnrollment = (await import('../models/TestSeriesEnrollment.js')).default;
   // Include plainPassword for admin viewing — never expose this to students
   const students = await User.find({ role: 'student' }).select('-password').lean();
-  const [enrollments, testSeriesEnrollments] = await Promise.all([
-    Enrollment.find().populate('course', 'title category price plans isPowerCourse').lean(),
-    TestSeriesEnrollment.find().populate('testSeries', 'title categories price').lean()
+  const [enrollments, testSeriesEnrollments, skillCourseEnrollments, skillCourses] = await Promise.all([
+    Enrollment.find().populate('course', 'title category price plans isPowerCourse isVodCourse').lean(),
+    TestSeriesEnrollment.find().populate('testSeries', 'title categories price').lean(),
+    SkillCourseProgress.find({ accessGranted: { $ne: false } }).select('user courseType accessGrantedAt createdAt').lean(),
+    SkillCourse.find().select('type title thumbnail').lean(),
   ]);
 
   const byStudent = enrollments.filter((e) => e.course).reduce((acc, e) => {
@@ -526,11 +792,21 @@ export const allStudents = asyncHandler(async (_req, res) => {
     return acc;
   }, {});
 
+  const skillByType = new Map(skillCourses.map((course) => [course.type, course]));
+  const skillsByStudent = skillCourseEnrollments.reduce((acc, row) => {
+    const k = String(row.user);
+    const course = skillByType.get(row.courseType);
+    if (course) (acc[k] = acc[k] || []).push({ ...row, course });
+    return acc;
+  }, {});
+
   const data = students.map((s) => ({
     ...s,
     enrollments: byStudent[String(s._id)] || [],
     testSeriesEnrollments: tsByStudent[String(s._id)] || [],
+    skillCourseEnrollments: skillsByStudent[String(s._id)] || [],
   }));
+  res.set('Cache-Control', 'private, no-store');
   res.json(data);
 });
 
@@ -539,7 +815,7 @@ export const allEnrollments = asyncHandler(async (_req, res) => {
   const [courseEnrolls, testSeriesEnrolls] = await Promise.all([
     Enrollment.find()
       .populate('student', 'name email studentId phone avatar createdAt')
-      .populate('course', 'title category categories price thumbnail plans courseType isPowerCourse powerCourseType powerCourseDuration')
+      .populate('course', 'title category categories price thumbnail plans courseType isPowerCourse isVodCourse powerCourseType powerCourseDuration')
       .sort({ createdAt: -1 }),
     TestSeriesEnrollment.find()
       .populate('student', 'name email studentId phone avatar createdAt')
@@ -552,7 +828,7 @@ export const allEnrollments = asyncHandler(async (_req, res) => {
     .map(e => ({
       ...e.toObject(),
       type: 'course',
-      productType: e.course.isPowerCourse ? 'power_batch' : 'course',
+      productType: e.course.isPowerCourse ? 'power_batch' : e.course.isVodCourse ? 'vod_batch' : 'course',
     }));
 
   const seriesList = testSeriesEnrolls.filter((e) => e.testSeries).map(e => ({
@@ -737,7 +1013,7 @@ export const getStudent = asyncHandler(async (req, res) => {
     throw new Error('Student not found');
   }
   const rawEnrollments = await Enrollment.find({ student: user._id })
-    .populate('course', 'title category price thumbnail courseType plans isPowerCourse powerCourseDuration')
+    .populate('course', 'title category price thumbnail courseType plans isPowerCourse isVodCourse powerCourseDuration')
     .lean();
   const orphanEnrollmentIds = rawEnrollments.filter((e) => !e.course).map((e) => e._id);
   if (orphanEnrollmentIds.length) {
@@ -747,10 +1023,18 @@ export const getStudent = asyncHandler(async (req, res) => {
   const testSeriesEnrollments = await TestSeriesEnrollment.find({ student: user._id })
     .populate('testSeries', 'title price thumbnail')
     .lean();
+  const [skillRows, skillCourses] = await Promise.all([
+    SkillCourseProgress.find({ user: user._id, accessGranted: { $ne: false } }).select('courseType accessGrantedAt createdAt').lean(),
+    SkillCourse.find().select('type title thumbnail').lean(),
+  ]);
+  const skillByType = new Map(skillCourses.map((course) => [course.type, course]));
+  const skillCourseEnrollments = skillRows
+    .map((row) => ({ ...row, course: skillByType.get(row.courseType) }))
+    .filter((row) => row.course);
   const sessions = await Session.find({ userId: user._id, isActive: true })
     .select('-tokenHash')
     .lean();
-  res.json({ ...user, enrollments, testSeriesEnrollments, sessions });
+  res.json({ ...user, enrollments, testSeriesEnrollments, skillCourseEnrollments, sessions });
 });
 
 // ── Reset student password (admin only) ────────────────────────
@@ -772,6 +1056,91 @@ export const resetStudentPassword = asyncHandler(async (req, res) => {
   // Email the new password to the student
   sendPasswordResetEmail(user.email, user.name, newPassword).catch(() => {});
   res.json({ ok: true, message: 'Password reset and all sessions revoked' });
+});
+
+// ── Update current admin login ID / password ──────────────────
+export const updateAdminAccount = asyncHandler(async (req, res) => {
+  const { name, email, currentPassword, newPassword } = req.body;
+
+  if (!currentPassword) {
+    res.status(400);
+    throw new Error('Current password is required');
+  }
+
+  const admin = await User.findById(req.user._id);
+  if (!admin || admin.role !== 'admin') {
+    res.status(404);
+    throw new Error('Admin account not found');
+  }
+
+  const currentPasswordOk = await bcrypt.compare(currentPassword, admin.password);
+  if (!currentPasswordOk) {
+    res.status(400);
+    throw new Error('Current password is incorrect');
+  }
+
+  if (name !== undefined) {
+    const trimmedName = String(name).trim();
+    if (!trimmedName) {
+      res.status(400);
+      throw new Error('Admin name is required');
+    }
+    admin.name = trimmedName;
+  }
+
+  if (email !== undefined) {
+    const normalizedEmail = String(email).trim().toLowerCase();
+    if (!normalizedEmail) {
+      res.status(400);
+      throw new Error('Admin email/login ID is required');
+    }
+
+    const existing = await User.findOne({ email: normalizedEmail, _id: { $ne: admin._id } });
+    if (existing) {
+      res.status(400);
+      throw new Error('This email/login ID is already used by another account');
+    }
+
+    admin.email = normalizedEmail;
+  }
+
+  let passwordChanged = false;
+  if (newPassword) {
+    if (String(newPassword).length < 6) {
+      res.status(400);
+      throw new Error('New password must be 6+ characters');
+    }
+    admin.password = await bcrypt.hash(newPassword, 10);
+    admin.passwordSetAt = new Date();
+    admin.passwordSetByAdmin = false;
+    passwordChanged = true;
+  }
+
+  await admin.save();
+
+  if (passwordChanged) {
+    const token = getBearerToken(req);
+    const currentTokenHash = token ? crypto.createHash('sha256').update(token).digest('hex') : '';
+    await Session.updateMany(
+      {
+        userId: admin._id,
+        isActive: true,
+        ...(currentTokenHash ? { tokenHash: { $ne: currentTokenHash } } : {}),
+      },
+      { $set: { isActive: false, logoutTime: new Date() } }
+    );
+
+    try {
+      const { sendPasswordChangedEmail } = await import('../services/email.js');
+      sendPasswordChangedEmail(admin.email, admin.name).catch(() => {});
+    } catch (_) {}
+  }
+
+  res.json({
+    ok: true,
+    message: passwordChanged ? 'Admin login details updated. Other sessions were logged out.' : 'Admin login details updated.',
+    user: adminAccountPayload(admin),
+  });
 });
 
 // ── Revoke single student sessions ─────────────────────────────
@@ -815,7 +1184,7 @@ export const impersonateStudent = asyncHandler(async (req, res) => {
 
 // ── Admin enroll student in a course ───────────────────────────
 export const adminEnrollStudent = asyncHandler(async (req, res) => {
-  const { courseId, planType } = req.body;
+  const { courseId, planType, billingCycle } = req.body;
   if (!courseId) { res.status(400); throw new Error('courseId is required'); }
 
   const student = await User.findById(req.params.id);
@@ -826,9 +1195,25 @@ export const adminEnrollStudent = asyncHandler(async (req, res) => {
   const course = await Course.findById(courseId);
   if (!course) { res.status(404); throw new Error('Course not found'); }
 
-  const pType = planType || 'batch';
+  const pType = course.isVodCourse ? 'batch' : (planType || 'batch');
+  const isPaidVod = course.isVodCourse && !course.isFree;
+  let vodBillingCycle = '';
+  if (isPaidVod) {
+    if (!['monthly', 'quarterly'].includes(billingCycle)) {
+      res.status(400);
+      throw new Error('Select Monthly or Quarterly access for this VOD Batch');
+    }
+    const billingOption = course.vodSubscription?.[billingCycle];
+    if (billingOption?.enabled === false || Number(billingOption?.price || 0) <= 0) {
+      res.status(400);
+      throw new Error(`${billingCycle === 'quarterly' ? 'Quarterly' : 'Monthly'} pricing is not configured for this VOD Batch`);
+    }
+    vodBillingCycle = billingCycle;
+  }
   let initialPrice = course.price;
-  if (course.plans && course.plans[pType] && course.plans[pType].price > 0) {
+  if (isPaidVod) {
+    initialPrice = Number(course.vodSubscription?.[vodBillingCycle]?.price || 0);
+  } else if (course.plans && course.plans[pType] && course.plans[pType].price > 0) {
     initialPrice = course.plans[pType].price;
   } else {
     if (pType === 'pro') initialPrice = Math.round(course.price * 1.25);
@@ -840,10 +1225,14 @@ export const adminEnrollStudent = asyncHandler(async (req, res) => {
     existing.planType = pType;
     existing.pricePaid = 0;
     existing.paymentStatus = 'paid';
-    existing.validUntil = calculateValidityEndDate(course.validity);
+    existing.accessMode = isPaidVod ? 'subscription' : 'one_time';
+    existing.subscriptionBillingCycle = isPaidVod ? vodBillingCycle : '';
+    existing.subscriptionStatus = isPaidVod ? 'admin_allotted' : '';
+    existing.razorpaySubscriptionId = '';
+    existing.validUntil = isPaidVod ? calculateVodAdminAccessEnd(vodBillingCycle) : calculateValidityEndDate(course.validity);
     existing.createdAt = new Date();
     await existing.save();
-    await existing.populate('course', 'title category price thumbnail courseType isPowerCourse powerCourseDuration');
+    await existing.populate('course', 'title category categories subCategories price thumbnail courseType isPowerCourse isVodCourse powerCourseDuration vodSubscription');
     return res.status(200).json(existing);
   }
 
@@ -854,13 +1243,16 @@ export const adminEnrollStudent = asyncHandler(async (req, res) => {
     pricePaid: 0,
     paymentId: 'ADMIN_ALLOT_' + Date.now(),
     paymentStatus: 'paid',
-    validUntil: calculateValidityEndDate(course.validity),
+    accessMode: isPaidVod ? 'subscription' : 'one_time',
+    subscriptionBillingCycle: isPaidVod ? vodBillingCycle : '',
+    subscriptionStatus: isPaidVod ? 'admin_allotted' : '',
+    validUntil: isPaidVod ? calculateVodAdminAccessEnd(vodBillingCycle) : calculateValidityEndDate(course.validity),
   });
 
   course.studentsEnrolled = (course.studentsEnrolled || 0) + 1;
   await course.save();
 
-  await enrollment.populate('course', 'title category price thumbnail courseType isPowerCourse powerCourseDuration');
+  await enrollment.populate('course', 'title category categories subCategories price thumbnail courseType isPowerCourse isVodCourse powerCourseDuration vodSubscription');
   res.status(201).json(enrollment);
 });
 
@@ -1022,7 +1414,17 @@ export const updateStudent = asyncHandler(async (req, res) => {
   if (streak !== undefined) user.streak = streak;
   if (longestStreak !== undefined) user.longestStreak = longestStreak;
   if (coins !== undefined) user.coins = coins;
-  if (isActive !== undefined) user.isActive = isActive;
+  if (isActive !== undefined) {
+    user.isActive = isActive;
+    if (isActive === true) {
+      user.inactiveReason = '';
+      user.autoDeactivatedAt = null;
+      user.lastAccessAt = new Date();
+    } else {
+      user.inactiveReason = 'admin';
+      user.autoDeactivatedAt = null;
+    }
+  }
   if (maxSessions !== undefined) user.maxSessions = maxSessions;
   if (isWhatsappVerified !== undefined) user.isWhatsappVerified = isWhatsappVerified;
 
@@ -1044,6 +1446,9 @@ export const updateStudent = asyncHandler(async (req, res) => {
     longestStreak: user.longestStreak,
     coins: user.coins,
     isActive: user.isActive,
+    lastAccessAt: user.lastAccessAt,
+    inactiveReason: user.inactiveReason || '',
+    autoDeactivatedAt: user.autoDeactivatedAt,
     maxSessions: user.maxSessions,
     createdAt: user.createdAt,
   });
@@ -1236,8 +1641,23 @@ export const adminExtendEnrollmentValidity = asyncHandler(async (req, res) => {
     throw new Error('Enrollment not found');
   }
   enrollment.validUntil = validUntil ? new Date(validUntil) : null;
-  if (isCourse && planType) {
-    enrollment.planType = planType;
+  if (isCourse) {
+    const course = await Course.findById(enrollment.course).select('isVodCourse isPowerCourse plans');
+    if (!course) {
+      res.status(404);
+      throw new Error('Course not found');
+    }
+    if (course.isVodCourse || course.isPowerCourse) {
+      enrollment.planType = 'batch';
+    } else if (planType && !['batch', 'pro', 'infinity'].includes(planType)) {
+      res.status(400);
+      throw new Error('Invalid course plan');
+    } else if (planType && course.plans?.[planType]?.enabled === false) {
+      res.status(400);
+      throw new Error('Selected course plan is disabled');
+    } else if (planType) {
+      enrollment.planType = planType;
+    }
   }
   await enrollment.save();
   res.json({ ok: true, enrollment });
@@ -1310,5 +1730,6 @@ export const getLoginAnalytics = asyncHandler(async (_req, res) => {
     isActive: s.isActive !== false,
   }));
 
+  res.set('Cache-Control', 'private, no-store');
   res.json({ appDownloads, loginLogs });
 });

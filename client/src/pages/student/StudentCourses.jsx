@@ -5,18 +5,8 @@ import { useAuth } from '../../context/AuthContext.jsx';
 import { BookOpen, Clock, Download, ArrowRight, Globe, X, Loader2, Pause, Play, AlertTriangle, Youtube } from 'lucide-react';
 import toast from 'react-hot-toast';
 import LogoLoader from '../../components/LogoLoader.jsx';
-import { getRazorpayLogoUrl } from '../../utils/razorpay.js';
-
-function loadRazorpayScript() {
-  return new Promise((resolve) => {
-    if (window.Razorpay) return resolve(true);
-    const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
-    script.onload = () => resolve(true);
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
+import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { getCheckoutPricing } from '../../utils/pricing.js';
 
 export default function StudentCourses() {
   const { user } = useAuth();
@@ -86,7 +76,7 @@ export default function StudentCourses() {
     if (!course) return;
     setExtendingBusy(true);
     try {
-      const scriptLoaded = await loadRazorpayScript();
+      const scriptLoaded = await loadRazorpayCheckout();
       if (!scriptLoaded) {
         toast.error('Failed to load payment gateway. Please check your internet connection.');
         setExtendingBusy(false);
@@ -175,13 +165,13 @@ export default function StudentCourses() {
           api.get('/enroll/me'),
           api.get('/courses'),
         ]);
-        setEnrollments((enrollRes.data || []).filter(e => !e.course?.isPowerCourse));
-        setAllCourses((coursesRes.data?.courses || coursesRes.data || []).filter(c => !c.isPowerCourse));
+        setEnrollments((enrollRes.data || []).filter(e => !e.course?.isPowerCourse && !e.course?.isVodCourse));
+        setAllCourses((coursesRes.data?.courses || coursesRes.data || []).filter(c => !c.isPowerCourse && !c.isVodCourse));
       } catch {
         // fallback
         try {
           const enrollRes = await api.get('/enroll/me');
-          setEnrollments((enrollRes.data || []).filter(e => !e.course?.isPowerCourse));
+          setEnrollments((enrollRes.data || []).filter(e => !e.course?.isPowerCourse && !e.course?.isVodCourse));
         } catch { /* ignore */ }
       } finally {
         setLoading(false);
@@ -534,7 +524,8 @@ export default function StudentCourses() {
 
       {extensionModal && (() => {
         const extPrice = extensionModal.course?.extendValidityPrice || 0;
-        const totalAmount = extPrice > 0 ? Math.round(extPrice * 100) / 100 : 0;
+        const extensionPricing = getCheckoutPricing(extPrice);
+        const totalAmount = extensionPricing.totalAmount;
 
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
@@ -582,6 +573,10 @@ export default function StudentCourses() {
                     <div className="flex justify-between text-slate-650">
                       <span>Extension Price</span>
                       <span>₹{extPrice.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Internet Handling Charges (3%)</span>
+                      <span>+ ₹{extensionPricing.handlingFee.toFixed(2)}</span>
                     </div>
                     <div className="flex justify-between font-bold text-indigo-700 border-t border-indigo-200 pt-1">
                       <span>Total Amount</span>

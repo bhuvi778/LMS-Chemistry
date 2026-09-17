@@ -6,6 +6,7 @@ import Enrollment from '../models/Enrollment.js';
 import LiveClass from '../models/LiveClass.js';
 import Test from '../models/Test.js';
 import { autoResumeEnrollmentIfNeeded } from './enroll.controller.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 
 // ─── Student: get full learning content for an enrolled course ───────────────
 export const getLearningContent = asyncHandler(async (req, res) => {
@@ -21,9 +22,11 @@ export const getLearningContent = asyncHandler(async (req, res) => {
     if (enrolled) {
       await autoResumeEnrollmentIfNeeded(enrolled);
     }
-    if (!enrolled) {
+    if (!isEnrollmentActive(enrolled)) {
       res.status(403);
-      throw new Error('You are not enrolled in this course.');
+      throw new Error(enrolled?.accessMode === 'subscription'
+        ? 'Your VOD access has expired. Please activate a Monthly or Quarterly subscription to continue.'
+        : 'You are not enrolled in this course.');
     }
   } else {
     enrolled = await Enrollment.findOne({
@@ -231,9 +234,9 @@ export const submitTest = asyncHandler(async (req, res) => {
     student: req.user._id,
     course: test.course,
   });
-  if (!enrolled && req.user.role !== 'admin') {
+  if (!isEnrollmentActive(enrolled) && req.user.role !== 'admin') {
     res.status(403);
-    throw new Error('Not enrolled in this course');
+    throw new Error('Your course access is not active');
   }
 
   let correct = 0;
@@ -301,9 +304,9 @@ export const toggleAnnouncementRead = asyncHandler(async (req, res) => {
     course: courseId,
   });
 
-  if (!enrolled) {
+  if (!isEnrollmentActive(enrolled)) {
     res.status(403);
-    throw new Error('You are not enrolled in this course.');
+    throw new Error('Your course access is not active.');
   }
 
   const alreadyRead = enrolled.readAnnouncements.includes(announcementId);
