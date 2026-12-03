@@ -1,5 +1,14 @@
+import api from '../api/client.js';
+
+export const reportRazorpayFailure = (response) => {
+  const razorpayPaymentId = response?.error?.metadata?.payment_id;
+  if (!razorpayPaymentId) return;
+  // Reporting is independent of the checkout UI; the server rechecks Razorpay.
+  api.post('/payment/report-failure', { razorpayPaymentId }).catch(() => {});
+};
+
 export const getRazorpayLogoUrl = () => {
-  const logoPath = '/logo-login.png';
+  const logoPath = '/Ace2Examz Chemistry Success Logo.png';
   if (typeof window === 'undefined' || !window.location?.origin) return logoPath;
   return `${window.location.origin}${logoPath}`;
 };

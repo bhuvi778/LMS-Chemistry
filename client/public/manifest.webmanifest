@@ -14,20 +14,20 @@
   "categories": ["education", "productivity"],
   "icons": [
     {
-      "src": "/icons/icon-192x192.png",
-      "sizes": "192x192",
+      "src": "/Glossy A2 Science Achievement Emblem.png",
+      "sizes": "1254x1254",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512x512.png",
-      "sizes": "512x512",
+      "src": "/Glossy A2 Science Achievement Emblem.png",
+      "sizes": "1254x1254",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-maskable-512x512.png",
-      "sizes": "512x512",
+      "src": "/Glossy A2 Science Achievement Emblem.png",
+      "sizes": "1254x1254",
       "type": "image/png",
       "purpose": "maskable"
     }
@@ -37,19 +37,19 @@
       "name": "My Dashboard",
       "short_name": "Dashboard",
       "url": "/student/dashboard",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/Glossy A2 Science Achievement Emblem.png", "sizes": "1254x1254" }]
     },
     {
       "name": "Browse Courses",
       "short_name": "Courses",
       "url": "/courses",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/Glossy A2 Science Achievement Emblem.png", "sizes": "1254x1254" }]
     },
     {
       "name": "Practice Tests",
       "short_name": "Tests",
       "url": "/tests",
-      "icons": [{ "src": "/icons/icon-192x192.png", "sizes": "192x192" }]
+      "icons": [{ "src": "/Glossy A2 Science Achievement Emblem.png", "sizes": "1254x1254" }]
     }
   ]
 }

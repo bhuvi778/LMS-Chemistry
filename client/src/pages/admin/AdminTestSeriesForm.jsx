@@ -89,7 +89,7 @@ export default function AdminTestSeriesForm() {
     api.get('/tests/admin/tests?testType=test_series').then(({ data }) => {
       setAllTests((data || []).filter((test) => test.testType === 'test_series'));
     });
-    api.get('/categories').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
+    api.get('/categories/admin').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
     if (isEdit) {
       api.get(`/tests/admin/series/${id}`)
         .then(({ data }) => {

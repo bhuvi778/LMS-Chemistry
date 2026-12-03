@@ -33,6 +33,9 @@ api.interceptors.response.use(
 
     const url = err.config?.url || '';
     const prerequisiteCode = err.response?.data?.code;
+    if (status === 403 && prerequisiteCode === 'LMS_SUBSCRIPTION_REQUIRED') {
+      window.dispatchEvent(new Event('lms:access-changed'));
+    }
 
     if (status === 428 && ['PROFILE_INCOMPLETE', 'WHATSAPP_VERIFICATION_REQUIRED'].includes(prerequisiteCode)) {
       window.dispatchEvent(new CustomEvent('student:onboarding-required', {

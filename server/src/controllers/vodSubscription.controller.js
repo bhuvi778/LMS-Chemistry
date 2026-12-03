@@ -1,6 +1,10 @@
 import Razorpay from 'razorpay';
 import crypto from 'crypto';
 import asyncHandler from 'express-async-handler';
+import { queueVerifiedPaymentFailure } from '../services/whatsappPaymentFailure.js';
+import { handleMistakeBookPaymentWebhook } from '../services/mistakeBookBilling.service.js';
+import { handleLmsPaymentWebhook } from '../services/lmsSubscription.service.js';
+import { handleEmiWebhook } from '../services/courseEmi.service.js';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
 import Payment from '../models/Payment.js';
@@ -833,6 +837,14 @@ export const handleRazorpaySubscriptionWebhook = asyncHandler(async (req, res) =
   }
 
   const event = req.body?.event || '';
+  if (event === 'payment.failed') {
+    const failed = req.body?.payload?.payment?.entity;
+    await queueVerifiedPaymentFailure({ ...failed, subscription_id: failed?.subscription_id || req.body?.payload?.subscription?.entity?.id });
+    return res.json({ received: true });
+  }
+  if (await handleMistakeBookPaymentWebhook(req.body)) return res.json({ received: true });
+  if (await handleLmsPaymentWebhook(req.body)) return res.json({ received: true });
+  if (await handleEmiWebhook(req.body)) return res.json({ received: true });
   const subscriptionEntity = req.body?.payload?.subscription?.entity;
   if (!subscriptionEntity?.id) return res.json({ received: true, ignored: true });
 

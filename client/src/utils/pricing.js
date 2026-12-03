@@ -10,3 +10,11 @@ export const getCheckoutPricing = (amount = 0) => {
     totalAmount: Math.round((baseAmount + handlingFee) * 100) / 100,
   };
 };
+
+// Apply after coupons/upgrade credit, before handling fees. Never round above 50%.
+export const getCoinRedemption = (amount = 0, balance = 0) => {
+  const payable = Number(amount);
+  const coins = Number(balance);
+  if (!Number.isFinite(payable) || !Number.isFinite(coins)) return 0;
+  return Math.max(0, Math.min(Math.floor(payable / 2), Math.floor(coins)));
+};

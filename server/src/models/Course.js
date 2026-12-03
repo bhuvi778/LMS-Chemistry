@@ -1,5 +1,7 @@
 import mongoose from 'mongoose';
 
+const emiSchema = new mongoose.Schema({ enabled: { type: Boolean, default: false }, count: { type: Number, default: 2, min: 2, max: 12 }, intervalMonths: { type: Number, default: 1, min: 1, max: 24 }, firstPayment: { type: Number, default: 0, min: 0 }, firstDueDate: { type: Date, default: null }, lockEnabled: { type: Boolean, default: false }, lockAfterMonths: { type: Number, default: 1, min: 1, max: 36 }, lockDate: { type: Date, default: null } }, { _id: false });
+
 // Keep for backward compatibility
 export const EXAM_CATEGORIES = ['JEE', 'NEET', 'CBSE', 'IAT', 'NEST', 'NET', 'CSIR-NET', 'GATE', 'IIT-JAM', 'TIFR', 'OLYMPIAD', 'FOUNDATION'];
 
@@ -63,20 +65,31 @@ const courseSchema = new mongoose.Schema(
     price: { type: Number, required: true, default: 0 },
     mrp: { type: Number, default: 0 },
     isFree: { type: Boolean, default: false },
+    mistakeBook: {
+      enabled: { type: Boolean, default: false },
+      plans: { type: [{ type: String, enum: ['batch', 'pro', 'infinity'] }], default: ['batch', 'pro', 'infinity'] },
+    },
+    acePremium: {
+      enabled: { type: Boolean, default: false },
+      plans: { type: [{ type: String, enum: ['batch', 'pro', 'infinity'] }], default: [] },
+    },
     plans: {
       batch: {
+        emi: { type: emiSchema, default: () => ({}) },
         name: { type: String, default: 'Starter Plan' },
         enabled: { type: Boolean, default: true },
         price: { type: Number, default: 0 },
         mrp: { type: Number, default: 0 },
       },
       pro: {
+        emi: { type: emiSchema, default: () => ({}) },
         name: { type: String, default: 'Pro Plan' },
         enabled: { type: Boolean, default: true },
         price: { type: Number, default: 0 },
         mrp: { type: Number, default: 0 },
       },
       infinity: {
+        emi: { type: emiSchema, default: () => ({}) },
         name: { type: String, default: 'Infinity Plan' },
         enabled: { type: Boolean, default: true },
         price: { type: Number, default: 0 },

@@ -39,6 +39,8 @@ export const generateInvoicePDF = (data) => {
       couponCode,
     } = data;
     const typeLabels = {
+      mistake_book: 'Ace2Rewise Mistake Book',
+      lms_subscription: 'Ace Premium',
       test_series: 'Test Series',
       coin_purchase: 'Ace Coins',
       power_course: 'Power Batch',

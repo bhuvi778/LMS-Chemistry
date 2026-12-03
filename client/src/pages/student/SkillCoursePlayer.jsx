@@ -1,3 +1,4 @@
+import BrandLogo from '../../components/BrandLogo.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -8,7 +9,7 @@ import {
   ListChecks, Clock, CreditCard, Unlock, XCircle,
 } from 'lucide-react';
 import api from '../../api/client.js';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
 import { getCheckoutPricing } from '../../utils/pricing.js';
 import { useAuth } from '../../context/AuthContext.jsx';
 import SecureAceVideo from '../../components/SecureAceVideo.jsx';
@@ -300,6 +301,7 @@ export default function SkillCoursePlayer({ type }) {
         },
       });
       checkout.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(response.error?.description || 'Payment failed');
         setBusy('');
       });
@@ -375,7 +377,7 @@ export default function SkillCoursePlayer({ type }) {
 
         <main className="min-w-0">
           {showFinal && !isChem ? <section className="rounded-[2rem] border border-slate-200 bg-white p-5 shadow-soft sm:p-8">
-            {summary.certificateAvailable && <div className="relative mb-6 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#111a42] via-[#3730a3] to-[#6d28d9] p-6 text-white shadow-lg"><div className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full bg-amber-300/15 blur-2xl" /><div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-4"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/15 p-2 text-amber-200"><img src="/logo-light.png" alt="Ace2Examz" className="w-full object-contain" /></span><div><p className="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-200">Verified achievement</p><h2 className="mt-1 font-display text-2xl font-black">Your certificate is ready</h2><p className="mt-1 text-xs font-semibold text-indigo-100">Completed &amp; issued {new Date(summary.certificateIssuedAt || progress.certificate?.issuedAt).toLocaleDateString('en-IN')} · {progress.certificate?.number}</p></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={viewCertificate} disabled={busy === 'certificate-view'} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-200 px-4 py-3 text-xs font-black text-[#312e81] transition hover:-translate-y-0.5">{busy === 'certificate-view' ? <Loader2 className="animate-spin" size={16} /> : <Eye size={16} />} View</button><Link to={`/verify-certificate?number=${encodeURIComponent(progress.certificate?.number || '')}`} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-xs font-black text-white"><ShieldCheck size={16} /> Verify</Link><button type="button" onClick={downloadCertificate} disabled={busy === 'certificate'} className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-black text-brand-700 transition hover:-translate-y-0.5 hover:shadow-lg">{busy === 'certificate' ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />} Download</button></div></div></div>}
+            {summary.certificateAvailable && <div className="relative mb-6 overflow-hidden rounded-[1.75rem] bg-gradient-to-br from-[#111a42] via-[#3730a3] to-[#6d28d9] p-6 text-white shadow-lg"><div className="pointer-events-none absolute -right-12 -top-16 h-56 w-56 rounded-full bg-amber-300/15 blur-2xl" /><div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-4"><span className="grid h-14 w-14 place-items-center rounded-2xl bg-white/15 p-2 text-amber-200"><BrandLogo dark alt="Ace2Examz" className="w-full object-contain" /></span><div><p className="text-[9px] font-black uppercase tracking-[0.2em] text-indigo-200">Verified achievement</p><h2 className="mt-1 font-display text-2xl font-black">Your certificate is ready</h2><p className="mt-1 text-xs font-semibold text-indigo-100">Completed &amp; issued {new Date(summary.certificateIssuedAt || progress.certificate?.issuedAt).toLocaleDateString('en-IN')} · {progress.certificate?.number}</p></div></div><div className="flex flex-wrap gap-2"><button type="button" onClick={viewCertificate} disabled={busy === 'certificate-view'} className="inline-flex items-center justify-center gap-2 rounded-xl bg-amber-200 px-4 py-3 text-xs font-black text-[#312e81] transition hover:-translate-y-0.5">{busy === 'certificate-view' ? <Loader2 className="animate-spin" size={16} /> : <Eye size={16} />} View</button><Link to={`/verify-certificate?number=${encodeURIComponent(progress.certificate?.number || '')}`} className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/20 px-4 py-3 text-xs font-black text-white"><ShieldCheck size={16} /> Verify</Link><button type="button" onClick={downloadCertificate} disabled={busy === 'certificate'} className="inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-3 text-xs font-black text-brand-700 transition hover:-translate-y-0.5 hover:shadow-lg">{busy === 'certificate' ? <Loader2 className="animate-spin" size={16} /> : <Download size={16} />} Download</button></div></div></div>}
             {!summary.certificateAvailable && (course.finalTest?.source === 'test_bank'
               ? <TestBankAssessment assessment={course.finalTest} previous={progress.finalEvaluation} variant="vedic" final />
               : <Assessment assessment={course.finalTest} submitting={busy === 'final'} onSubmit={submitFinal} result={finalResult} title={course.finalTest.title} variant="vedic" />)}

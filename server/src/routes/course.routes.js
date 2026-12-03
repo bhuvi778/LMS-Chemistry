@@ -3,6 +3,7 @@ import cors from 'cors';
 import {
   listCourses,
   listPublicCourses,
+  listFeaturedBatches,
   getCourse,
   createCourse,
   updateCourse,
@@ -17,7 +18,8 @@ const router = Router();
 router.get('/', softAuth, listCourses);
 router.get('/categories', getCategories);
 router.get('/public', cors({ origin: '*' }), listPublicCourses);
-router.get('/:id', getCourse);
+router.get('/featured', cors({ origin: '*' }), listFeaturedBatches);
+router.get('/:id', softAuth, getCourse);
 router.post('/', protect, adminOnly, createCourse);
 router.post('/:id/duplicate', protect, adminOnly, duplicateCourse);
 router.put('/:id', protect, adminOnly, updateCourse);

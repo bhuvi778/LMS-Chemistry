@@ -1,12 +1,16 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/client.js';
-import { Sparkles, Edit, Trash2, Plus, Calendar, Save, X, Loader2, Image as ImageIcon } from 'lucide-react';
+import { Sparkles, Edit, Trash2, Plus, Calendar, Save, X, Loader2, Image as ImageIcon, Video } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { POPUP_TYPES, PromoPopupView } from '../../components/PromoPopup.jsx';
 
 export default function AdminPopups() {
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [editingItem, setEditingItem] = useState(null); // null or 'new' or Item
 
   // Form State
@@ -14,8 +18,11 @@ export default function AdminPopups() {
     title: '',
     description: '',
     image: '',
+    video: '',
+    videoRatio: '16:9',
     link: '',
     buttonText: 'View Offer',
+    type: 'modal',
     isActive: true,
   });
 
@@ -43,8 +50,11 @@ export default function AdminPopups() {
       title: item.title,
       description: item.description || '',
       image: item.image || '',
+      video: item.video || '',
+      videoRatio: item.videoRatio || '16:9',
       link: item.link || '',
       buttonText: item.buttonText || 'View Offer',
+      type: item.type || 'modal',
       isActive: item.isActive,
     });
   };
@@ -55,14 +65,32 @@ export default function AdminPopups() {
       title: '',
       description: '',
       image: '',
+      video: '',
+      videoRatio: '16:9',
       link: '',
       buttonText: 'View Offer',
+      type: 'modal',
       isActive: true,
     });
   };
 
   const handleCancel = () => {
+    if (uploading || saving) return;
+    setPreviewOpen(false);
     setEditingItem(null);
+  };
+
+  const handleVideoUpload = async (event) => {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file || uploading || saving) return;
+    if (!['video/mp4', 'video/webm'].includes(file.type) || !file.size || file.size > 200 * 1048576) { toast.error('Choose an MP4 or WebM video up to 200 MB.'); return; }
+    setUploading(true); setVideoProgress(0);
+    try {
+      const data = new FormData(); data.append('file', file);
+      const result = await api.post('/popups/video', data, { timeout: 600000, onUploadProgress: progress => setVideoProgress(progress.total ? Math.round(progress.loaded / progress.total * 100) : 0) });
+      setForm(previous => ({ ...previous, video: result.data.url, videoRatio: result.data.videoRatio, image: result.data.thumbnailUrl }));
+      toast.success('Video uploaded successfully');
+    } catch (err) { toast.error(err.message || 'Video upload failed. Please retry.'); } finally { setUploading(false); }
   };
 
   const handleImageUpload = async (e) => {
@@ -87,11 +115,13 @@ export default function AdminPopups() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (saving || uploading) return;
     if (!form.title) {
       toast.error('Title is required');
       return;
     }
 
+    setSaving(true);
     try {
       if (editingItem === 'new') {
         await api.post('/popups', form);
@@ -104,6 +134,8 @@ export default function AdminPopups() {
       load();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Action failed');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -131,7 +163,7 @@ export default function AdminPopups() {
       <div className="flex justify-between items-center">
         <div>
           <h1 className="text-2xl font-bold text-slate-800">Promo Popup Manager</h1>
-          <p className="text-slate-500 text-sm">Configure floating modal popups that welcome students on the home page.</p>
+          <p className="text-slate-500 text-sm">Choose a normal popup, bottom sheet or floating card. The active offer appears after every student login.</p>
         </div>
         {!editingItem && (
           <button
@@ -155,6 +187,14 @@ export default function AdminPopups() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="label" htmlFor="popup-type">Popup Type</label>
+              <select id="popup-type" className="input" value={form.type} onChange={(event) => setForm((previous) => ({ ...previous, type: event.target.value }))}>
+                {POPUP_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}
+              </select>
+              <p className="mt-2 text-xs text-slate-500">{POPUP_TYPES.find((type) => type.value === form.type)?.description}</p>
+              <button type="button" className="btn-outline mt-3 text-sm" onClick={() => setPreviewOpen(true)}>Preview Popup</button>
+            </div>
             <div className="grid sm:grid-cols-2 gap-6">
               <div className="space-y-4">
                 <div>
@@ -228,6 +268,20 @@ export default function AdminPopups() {
                   )}
                 </div>
 
+                <div className="space-y-3">
+                  <label className="label" htmlFor="popup-video">Popup Video (optional)</label>
+                  <p className="text-xs text-slate-500">MP4 / WebM · up to 200 MB · 10 minutes. Video replaces the banner; the image becomes its poster.</p>
+                  <input id="popup-video" type="file" accept="video/mp4,video/webm" className="input" onChange={handleVideoUpload} disabled={uploading || saving} />
+                  {uploading && <p role="status" className="text-xs text-brand-600">{videoProgress < 100 ? `Uploading ${videoProgress}%…` : 'Preparing video…'}</p>}
+                  <label className="label" htmlFor="popup-video-url">Video URL</label>
+                  <input id="popup-video-url" className="input" value={form.video} disabled={uploading || saving} onChange={event => setForm(previous => ({ ...previous, video: event.target.value }))} placeholder="Or paste a direct MP4 / WebM URL" />
+                  <label className="label" htmlFor="popup-video-ratio">Video ratio</label>
+                  <select id="popup-video-ratio" className="input" value={form.videoRatio} onChange={event => setForm(previous => ({ ...previous, videoRatio: event.target.value }))}>
+                    <option value="16:9">16:9 · Landscape</option><option value="9:16">9:16 · Portrait</option>
+                  </select>
+                  {form.video && <><video key={form.video} src={form.video} poster={form.image || undefined} controls playsInline preload="metadata" className="w-full max-h-72 rounded-xl bg-black object-contain" style={{ aspectRatio: form.videoRatio.replace(':', ' / ') }} aria-label="Popup video preview" /><button type="button" className="btn-outline text-xs" disabled={uploading || saving} onClick={() => setForm(previous => ({ ...previous, video: '' }))}>Remove video</button></>}
+                </div>
+
                 <div className="pt-2">
                   <label className="inline-flex items-center gap-2 cursor-pointer mt-1">
                     <input
@@ -246,8 +300,8 @@ export default function AdminPopups() {
               <button type="button" onClick={handleCancel} className="btn-outline px-4 py-2 text-sm font-bold">
                 Cancel
               </button>
-              <button type="submit" className="btn-primary px-5 py-2 text-sm font-bold shadow">
-                <Save size={16} /> Save Popup
+              <button type="submit" disabled={saving || uploading} className="btn-primary px-5 py-2 text-sm font-bold shadow">
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />} {saving ? 'Saving…' : 'Save Popup'}
               </button>
             </div>
           </form>
@@ -273,7 +327,7 @@ export default function AdminPopups() {
               {list.map((item) => (
                 <div key={item._id} className="p-5 flex flex-col sm:flex-row justify-between items-start gap-4 hover:bg-slate-50/40 transition">
                   <div className="flex gap-4 items-start">
-                    {item.image ? (
+                    {item.video ? <div className="w-24 h-16 rounded-lg bg-indigo-50 text-indigo-600 flex flex-col items-center justify-center shrink-0"><Video size={20} /><small>{item.videoRatio || '16:9'}</small></div> : item.image ? (
                       <div className="w-24 h-16 rounded-lg overflow-hidden bg-slate-100 border border-slate-100 shrink-0">
                         <img src={item.image} alt={item.title} className="w-full h-full object-cover" />
                       </div>
@@ -292,9 +346,10 @@ export default function AdminPopups() {
                         <span>Created on {fmtDate(item.createdAt)}</span>
                         <span>•</span>
                         <span className={`font-bold uppercase text-[10px] ${item.isActive ? 'text-emerald-600' : 'text-slate-400'}`}>
-                          {item.isActive ? 'Active Overlay' : 'Inactive'}
+                          {item.isActive ? 'Active' : 'Inactive'}
                         </span>
                       </div>
+                      <p className="mt-1 text-xs font-semibold text-brand-600">{POPUP_TYPES.find((type) => type.value === (item.type || 'modal'))?.label || 'Normal (Center Popup)'}</p>
                     </div>
                   </div>
 
@@ -318,6 +373,7 @@ export default function AdminPopups() {
           )}
         </div>
       )}
+      {previewOpen && editingItem && <PromoPopupView popup={{ ...form, title: form.title || 'Your popup title' }} onClose={() => setPreviewOpen(false)} />}
     </div>
   );
 }

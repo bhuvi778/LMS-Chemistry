@@ -1,3 +1,4 @@
+import BrandLogo from '../../components/BrandLogo.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import SunEditor from 'suneditor-react';
@@ -107,7 +108,7 @@ function VedicCertificatePreview({ template = 'classic', course, compact = false
       {!isModern && !isAcademic && <><div className="absolute inset-y-1 left-1 w-1.5 bg-[#e56b24]" /><div className="absolute -right-8 top-3 h-24 w-24 rotate-45 rounded-full border border-[#e56b24]/10" /><div className="absolute right-2 top-8 h-16 w-16 rotate-12 border border-[#102a43]/10" /></>}
       <div className={`relative flex h-full flex-col text-center ${compact ? 'pb-2' : 'pb-4'}`}>
         <div className={`flex items-start justify-between ${compact ? 'px-1 pt-0.5' : 'px-2 pt-1'}`}>
-          <img src={(isModern || isAcademic) ? '/logo-light.png' : '/logo-dark.png'} alt="Ace2Examz" className={`${compact ? 'h-5 w-20' : 'h-8 w-28'} object-contain object-left`} />
+          <BrandLogo dark={isModern || isAcademic} alt="Ace2Examz" className={`${compact ? 'h-5 w-20' : 'h-8 w-28'} object-contain object-left`} />
           <span className={`rounded-full border px-2 py-1 ${compact ? 'text-[3px]' : 'text-[5px]'} font-black uppercase tracking-wider ${isModern ? 'border-cyan-500/50 bg-[#0c263c] text-cyan-200' : isAcademic ? 'border-amber-500 bg-[#fff3d5] text-[#7d2430]' : 'border-amber-500 bg-[#fff0dc] text-[#c44f16]'}`}>✓ Verified credential</span>
         </div>
         <div className={`flex flex-1 flex-col items-center justify-center ${compact ? '-mt-1' : '-mt-2'}`}>

@@ -7,7 +7,7 @@ import {
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
 import { getCheckoutPricing } from '../../utils/pricing.js';
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
@@ -94,7 +94,8 @@ function CartCheckout({ items, user, busy, onRemove, onClose, onSuccess, setBusy
           finally { setBusy(false); }
         },
       });
-      gateway.on('payment.failed', () => { toast.error('Payment failed. You can try again.'); setBusy(false); });
+      gateway.on('payment.failed', (response) => {
+          reportRazorpayFailure(response); toast.error('Payment failed. You can try again.'); setBusy(false); });
       gateway.open();
     } catch (error) {
       toast.error(error.response?.data?.message || error.message || 'Could not start cart checkout');

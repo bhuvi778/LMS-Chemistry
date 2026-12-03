@@ -2,24 +2,28 @@ import { useState } from 'react';
 import { Phone, Mail, MessageSquare, MapPin, Clock, Send, CheckCircle, Loader2 } from 'lucide-react';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
+import TurnstileWidget, { useTurnstile } from '../../components/TurnstileWidget.jsx';
 
 export default function Contact() {
   const [form, setForm] = useState({ name: '', email: '', subject: '', message: '' });
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
+  const verification = useTurnstile();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!verification.canSubmit) return toast.error('Please complete the security verification.');
     if (!form.name || !form.email || !form.message) return toast.error('Please fill all required fields');
     setLoading(true);
     try {
-      await api.post('/enquiries', { ...form, source: 'student_panel' });
+      await api.post('/enquiries', { ...form, source: 'student_panel', turnstileToken: verification.token });
       setSent(true);
       setForm({ name: '', email: '', subject: '', message: '' });
-    } catch {
-      toast.error('Failed to send message. Try again.');
+    } catch (err) {
+      toast.error(err.message || 'Failed to send message. Try again.');
     } finally {
       setLoading(false);
+      verification.reset();
     }
   };
 
@@ -127,9 +131,10 @@ export default function Contact() {
                   placeholder="Write your message here..."
                 />
               </div>
+              <TurnstileWidget verification={verification} action="contact" />
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !verification.canSubmit}
                 className="w-full flex items-center justify-center gap-2 bg-gradient-brand text-white font-bold py-3 rounded-2xl text-sm shadow-soft hover:-translate-y-0.5 transition-all disabled:opacity-60"
               >
                 {loading ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

@@ -204,7 +204,7 @@ const highlights = [
   },
   {
     type: 'highlight',
-    title: 'Expert IIT/IISc Faculty',
+    title: 'Experienced Expert Faculty',
     description: 'Learn directly from India’s top Chemistry educators.',
     image: '👨‍🏫',
   },

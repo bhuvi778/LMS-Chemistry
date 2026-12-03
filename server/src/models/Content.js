@@ -12,7 +12,7 @@ const contentSchema = new mongoose.Schema(
   {
     type: {
       type: String,
-      enum: ['banner', 'highlight', 'topper', 'review', 'video'],
+      enum: ['banner', 'highlight', 'topper', 'review', 'video', 'app_feature'],
       required: true,
       index: true,
     },

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
-import { Plus, Trash2, Edit2, Check, X, Tag, Layers } from 'lucide-react';
+import { Plus, Trash2, Edit2, Check, X, Tag, Layers, Loader2 } from 'lucide-react';
 
 export default function AdminCategories() {
   const [categories, setCategories] = useState([]);
@@ -10,16 +10,22 @@ export default function AdminCategories() {
   const [newSubs, setNewSubs] = useState('');
   const [newIcon, setNewIcon] = useState('');
   const [newColor, setNewColor] = useState('');
+  const [newActive, setNewActive] = useState(true);
   const [editId, setEditId] = useState(null);
   const [editName, setEditName] = useState('');
   const [editSubs, setEditSubs] = useState('');
   const [editIcon, setEditIcon] = useState('');
   const [editColor, setEditColor] = useState('');
+  const [editActive, setEditActive] = useState(true);
+  const [updatingId, setUpdatingId] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const load = () => {
     setLoading(true);
-    api.get('/categories')
+    setLoadError('');
+    api.get('/categories/admin')
       .then((r) => setCategories(r.data))
+      .catch((err) => setLoadError(err.message || 'Could not load categories'))
       .finally(() => setLoading(false));
   };
 
@@ -46,12 +52,13 @@ export default function AdminCategories() {
     if (!newCat.trim()) return;
     const subcategories = newSubs.split(',').map((s) => s.trim()).filter(Boolean);
     try {
-      await api.post('/categories', { name: newCat.trim(), subcategories, icon: newIcon.trim(), color: newColor });
+      await api.post('/categories', { name: newCat.trim(), subcategories, icon: newIcon.trim(), color: newColor, isActive: newActive });
       toast.success('Category added');
       setNewCat('');
       setNewSubs('');
       setNewIcon('');
       setNewColor('');
+      setNewActive(true);
       load();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to add category');
@@ -64,17 +71,31 @@ export default function AdminCategories() {
     setEditSubs((cat.subcategories || []).join(', '));
     setEditIcon(cat.icon || '');
     setEditColor(cat.color || '');
+    setEditActive(cat.isActive !== false);
   };
 
   const saveEdit = async (id) => {
     const subcategories = editSubs.split(',').map((s) => s.trim()).filter(Boolean);
     try {
-      await api.put(`/categories/${id}`, { name: editName.trim(), subcategories, icon: editIcon.trim(), color: editColor });
+      await api.put(`/categories/${id}`, { name: editName.trim(), subcategories, icon: editIcon.trim(), color: editColor, isActive: editActive });
       toast.success('Category updated');
       setEditId(null);
       load();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to update');
+    }
+  };
+
+  const toggleActive = async (cat) => {
+    setUpdatingId(cat._id);
+    try {
+      const { data } = await api.put(`/categories/${cat._id}`, { isActive: cat.isActive === false });
+      setCategories((items) => items.map((item) => item._id === cat._id ? data : item));
+      toast.success(`Category ${data.isActive ? 'activated' : 'deactivated'}`);
+    } catch (err) {
+      toast.error(err.message || 'Failed to update category status');
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -94,7 +115,7 @@ export default function AdminCategories() {
       <div className="flex items-center justify-between mb-6">
         <div>
           <h1 className="font-display text-3xl font-extrabold">Category Management</h1>
-          <p className="text-slate-500 text-sm mt-1">Manage course categories and their sub-categories.</p>
+          <p className="text-slate-500 text-sm mt-1">Manage course categories and their sub-categories. Inactive categories are hidden from public category lists.</p>
         </div>
       </div>
 
@@ -120,7 +141,7 @@ export default function AdminCategories() {
               <Plus size={16} /> Add Category
             </button>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <div>
               <label className="label text-xs">Icon <span className="font-normal text-slate-400">(emoji)</span></label>
               <input
@@ -131,10 +152,17 @@ export default function AdminCategories() {
                 placeholder="📘"
               />
             </div>
-            <div className="flex-1">
+            <div className="min-w-40 flex-1">
               <label className="label text-xs">Color Theme <span className="font-normal text-slate-400">(shown on homepage cards)</span></label>
               <select className="input" value={newColor} onChange={(e) => setNewColor(e.target.value)}>
                 {COLOR_OPTIONS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
+              </select>
+            </div>
+            <div>
+              <label htmlFor="new-category-status" className="label text-xs">Status</label>
+              <select id="new-category-status" className="input" value={String(newActive)} onChange={(e) => setNewActive(e.target.value === 'true')}>
+                <option value="true">Active</option>
+                <option value="false">Inactive</option>
               </select>
             </div>
           </div>
@@ -145,6 +173,8 @@ export default function AdminCategories() {
       {/* Category list */}
       {loading ? (
         <div className="card p-12 text-center text-slate-500">Loading categories…</div>
+      ) : loadError ? (
+        <div role="alert" className="card p-6 text-rose-700">{loadError}<button type="button" onClick={load} className="ml-3 font-bold underline">Retry</button></div>
       ) : categories.length === 0 ? (
         <div className="card p-12 text-center text-slate-500">
           No categories yet. Add your first category above.
@@ -162,10 +192,10 @@ export default function AdminCategories() {
                       onChange={(e) => setEditName(e.target.value)}
                       placeholder="Category name"
                     />
-                    <button type="button" onClick={() => saveEdit(cat._id)} className="p-2 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600">
+                    <button type="button" aria-label="Save category" onClick={() => saveEdit(cat._id)} className="p-2 rounded-lg bg-emerald-500 text-white hover:bg-emerald-600">
                       <Check size={16} />
                     </button>
-                    <button type="button" onClick={() => setEditId(null)} className="p-2 rounded-lg bg-slate-200 text-slate-600 hover:bg-slate-300">
+                    <button type="button" aria-label="Cancel editing" onClick={() => setEditId(null)} className="p-2 rounded-lg bg-slate-200 text-slate-600 hover:bg-slate-300">
                       <X size={16} />
                     </button>
                   </div>
@@ -188,11 +218,18 @@ export default function AdminCategories() {
                       {COLOR_OPTIONS.map(o => <option key={o.v} value={o.v}>{o.l}</option>)}
                     </select>
                   </div>
+                  <div>
+                    <label htmlFor={`edit-category-status-${cat._id}`} className="label text-xs">Status</label>
+                    <select id={`edit-category-status-${cat._id}`} className="input" value={String(editActive)} onChange={(e) => setEditActive(e.target.value === 'true')}>
+                      <option value="true">Active</option>
+                      <option value="false">Inactive</option>
+                    </select>
+                  </div>
                 </div>
               ) : (
-                <div className="flex items-center justify-between">
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
                       {cat.icon && <span className="text-xl">{cat.icon}</span>}
                       <Layers size={16} className="text-brand-600 shrink-0" />
                       <span className="font-bold text-slate-900">{cat.name}</span>
@@ -213,8 +250,22 @@ export default function AdminCategories() {
                       <p className="text-xs text-slate-400 ml-6 mt-1">No sub-categories</p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 ml-4">
+                  <div className="flex shrink-0 items-center gap-2">
                     <button
+                      type="button"
+                      role="switch"
+                      aria-checked={cat.isActive !== false}
+                      aria-label={`Active status for ${cat.name}`}
+                      disabled={Boolean(updatingId)}
+                      onClick={() => toggleActive(cat)}
+                      className={`inline-flex min-h-9 items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${cat.isActive !== false ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200'}`}
+                    >
+                      {updatingId === cat._id ? <Loader2 size={13} className="animate-spin" /> : <span aria-hidden="true" className={`h-2 w-2 rounded-full ${cat.isActive !== false ? 'bg-emerald-500' : 'bg-slate-400'}`} />}
+                      {cat.isActive !== false ? 'Active' : 'Inactive'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={updatingId === cat._id}
                       onClick={() => startEdit(cat)}
                       className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-brand-600 transition"
                       title="Edit"
@@ -222,6 +273,8 @@ export default function AdminCategories() {
                       <Edit2 size={15} />
                     </button>
                     <button
+                      type="button"
+                      disabled={updatingId === cat._id}
                       onClick={() => deleteCategory(cat._id, cat.name)}
                       className="p-2 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 transition"
                       title="Delete"

@@ -2,8 +2,10 @@ import asyncHandler from 'express-async-handler';
 import Course from '../models/Course.js';
 import Category from '../models/Category.js';
 import Enrollment from '../models/Enrollment.js';
+import { validateEmi } from '../utils/courseEmi.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 
-const COURSE_LIST_FIELDS = 'title slug category categories subCategories subject language thumbnail shortDescription description price mrp plans validity vodSubscription courseType isFree totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse isVodCourse powerCourseType powerCourseDuration isAdmissionClosed';
+const COURSE_LIST_FIELDS = 'title slug category categories subCategories subject language thumbnail shortDescription description price mrp plans validity vodSubscription courseType isFree mistakeBook acePremium totalLessons instructor rating studentsEnrolled highlights batchInformation createdAt isPowerCourse isVodCourse powerCourseType powerCourseDuration isAdmissionClosed';
 
 const applyCourseKindFilter = (filter, { isPowerCourse, isVodCourse }) => {
   if (isVodCourse === 'true') {
@@ -19,6 +21,9 @@ const applyCourseKindFilter = (filter, { isPowerCourse, isVodCourse }) => {
 };
 
 const normalizeCourseKind = (body = {}) => {
+  for (const key of ['batch', 'pro', 'infinity']) if (body.plans?.[key]?.emi) {
+    try { body.plans[key].emi = validateEmi(body.plans[key].emi); } catch (error) { throw Object.assign(error, { statusCode: 400 }); }
+  }
   if (body.isVodCourse === true) {
     const isFree = body.isFree === true;
     const sourceSubscription = body.vodSubscription || {};
@@ -110,6 +115,14 @@ export const listPublicCourses = asyncHandler(async (req, res) => {
   res.json(courses);
 });
 
+// Homepage batches come from the LMS catalog, including Power and VOD batches.
+// Prefer featured items; fill remaining places with the latest published batches.
+export const listFeaturedBatches = asyncHandler(async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const courses = await Course.find({ isPublished: true }).select(`${COURSE_LIST_FIELDS} isFeatured`).sort({ isFeatured: -1, createdAt: -1, _id: -1 }).limit(6).lean();
+  res.json(courses);
+});
+
 export const getCategories = asyncHandler(async (_req, res) => {
   const cats = await Category.find().sort({ name: 1 }).lean();
   // Return array of category names for backward compat
@@ -140,7 +153,15 @@ export const getCourse = asyncHandler(async (req, res) => {
     course: course._id,
     planType: 'infinity',
   });
-  res.json({ ...course.toObject(), enrolledInfinityCount });
+  const data = course.toObject();
+  const hasAccess = req.user?.role === 'admin' || course.isFree || (req.user && isEnrollmentActive(await Enrollment.findOne({ student: req.user._id, course: course._id })));
+  if (!hasAccess) {
+    data.lessons = (data.lessons || []).map((row) => row.isFree ? row : { ...row, videoUrl: '', notes: '' });
+    data.ytLectures = (data.ytLectures || []).map((row) => ({ ...row, youtubeUrl: '', notesPdfUrl: '' }));
+    data.courseNotes = (data.courseNotes || []).map((row) => row.isFree ? row : { ...row, pdfUrl: '', content: '' });
+    data.dailyPlan = (data.dailyPlan || []).map((row) => ({ ...row, videoUrl: '', notesUrl: '', assignmentUrl: '' }));
+  }
+  res.json({ ...data, enrolledInfinityCount });
 });
 
 export const createCourse = asyncHandler(async (req, res) => {

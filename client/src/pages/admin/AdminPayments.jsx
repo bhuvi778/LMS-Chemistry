@@ -24,6 +24,8 @@ const fmt = (d) =>
   });
 
 const getItemMeta = (payment) => {
+  if (payment.itemType === 'mistake_book') return { label: 'Ace2Rewise Mistake Book', badge: 'bg-orange-50 text-orange-700 border-orange-100' };
+  if (payment.itemType === 'lms_subscription') return { label: 'Ace Premium', badge: 'bg-cyan-50 text-cyan-700 border-cyan-100' };
   if (payment.itemType === 'skill_section') {
     return { label: payment.skillCourseType === 'chem_labs' ? 'Chem Labs Class' : 'Vedic Maths Level', badge: 'bg-indigo-50 text-indigo-700 border-indigo-100' };
   }
@@ -71,7 +73,8 @@ export default function AdminPayments() {
           p.razorpayPaymentId?.toLowerCase().includes(s) ||
           p.razorpaySubscriptionId?.toLowerCase().includes(s) ||
           p.course?.title?.toLowerCase().includes(s) ||
-          p.testSeries?.title?.toLowerCase().includes(s)
+          p.testSeries?.title?.toLowerCase().includes(s) ||
+          p.mistakeBookPlanName?.toLowerCase().includes(s)
       );
     }
     return result;
@@ -151,6 +154,8 @@ export default function AdminPayments() {
         >
           <option value="ALL">All Types</option>
           <option value="course">Course</option>
+          <option value="lms_subscription">Ace Premium</option>
+          <option value="mistake_book">Ace2Rewise Mistake Book</option>
           <option value="test_series">Test Series</option>
           <option value="skill_section">Ace Skills Class/Level</option>
           <option value="skill_module">Ace Skills Module</option>
@@ -174,7 +179,7 @@ export default function AdminPayments() {
             <tbody className="divide-y divide-slate-50">
               {paged.map((p) => {
                 const Icon = STATUS_ICONS[p.status] || Clock;
-                const itemTitle = p.course?.title || p.testSeries?.title || p.skillSectionTitle || p.skillModuleTitle || '—';
+                const itemTitle = p.course?.title || p.testSeries?.title || p.mistakeBookPlanName || p.lmsPlanName || p.skillSectionTitle || p.skillModuleTitle || '—';
                 const itemMeta = getItemMeta(p);
                 return (
                   <tr key={p._id} className="hover:bg-slate-50 transition">

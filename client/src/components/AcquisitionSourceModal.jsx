@@ -65,7 +65,7 @@ export default function AcquisitionSourceModal({ options, onSaved }) {
 
   return (
     <div className="fixed inset-0 z-[130] flex items-center justify-center overflow-y-auto bg-slate-950/75 p-4 backdrop-blur-md">
-      <form onSubmit={submit} className="my-6 w-full max-w-md overflow-hidden rounded-[2rem] border border-white/20 bg-white shadow-2xl">
+      <form role="dialog" aria-modal="true" aria-label="How did you hear about us?" onSubmit={submit} className="my-6 w-full max-w-md overflow-hidden rounded-[2rem] border border-white/20 bg-white shadow-2xl">
         <div className="bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-900 px-6 pb-6 pt-7 text-center text-white">
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-white/10 text-cyan-200 ring-1 ring-white/15">
             <Sparkles size={24} />

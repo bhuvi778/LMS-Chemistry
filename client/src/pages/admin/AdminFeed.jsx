@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import api from '../../api/client.js';
 import SunEditor from 'suneditor-react';
 import 'suneditor/dist/css/suneditor.min.css';
@@ -6,6 +6,9 @@ import { Rss, Edit, Trash2, Plus, Calendar, Save, X, Loader2, Image as ImageIcon
 import toast from 'react-hot-toast';
 
 export default function AdminFeed() {
+  const editor = useRef(null);
+  const [categories, setCategories] = useState([]);
+  const [categoryError, setCategoryError] = useState('');
   const [list, setList] = useState([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -18,6 +21,7 @@ export default function AdminFeed() {
     image: '',
     link: '',
     isActive: true,
+    categories: [],
   });
 
   const load = () => {
@@ -36,6 +40,7 @@ export default function AdminFeed() {
 
   useEffect(() => {
     load();
+    api.get('/categories').then(({ data }) => setCategories(data)).catch(err => setCategoryError(err.message));
   }, []);
 
   const handleEdit = (item) => {
@@ -46,6 +51,7 @@ export default function AdminFeed() {
       image: item.image || '',
       link: item.link || '',
       isActive: item.isActive,
+      categories: item.categories || [],
     });
   };
 
@@ -57,6 +63,7 @@ export default function AdminFeed() {
       image: '',
       link: '',
       isActive: true,
+    categories: [],
     });
   };
 
@@ -86,17 +93,18 @@ export default function AdminFeed() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.title || !form.content) {
+    const payload = { ...form, content: editor.current?.getContents() || form.content };
+    if (!payload.title || !payload.content) {
       toast.error('Title and content are required');
       return;
     }
 
     try {
       if (editingItem === 'new') {
-        await api.post('/feed', form);
+        await api.post('/feed', payload);
         toast.success('Announcement published');
       } else {
-        await api.put(`/feed/${editingItem._id}`, form);
+        await api.put(`/feed/${editingItem._id}`, payload);
         toast.success('Announcement updated');
       }
       setEditingItem(null);
@@ -154,6 +162,13 @@ export default function AdminFeed() {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-5">
+            <fieldset className="rounded-xl border border-slate-200 p-4">
+              <legend className="px-1 text-sm font-bold">Audience categories</legend>
+              <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={!form.categories.length} onChange={() => setForm(previous => ({ ...previous, categories: [] }))} />All categories</label>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-3">{categories.map(category => <label key={category._id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.categories.includes(category._id)} onChange={event => setForm(previous => ({ ...previous, categories: event.target.checked ? [...previous.categories, category._id] : previous.categories.filter(id => id !== category._id) }))} />{category.name}</label>)}</div>
+              <p className="mt-3 text-xs text-slate-500">Choose categories to show this announcement to matching students. All categories includes every student.</p>
+              {categoryError && <p role="alert" className="mt-2 text-sm text-rose-600">{categoryError}</p>}
+            </fieldset>
             <div className="grid sm:grid-cols-3 gap-6">
               <div className="sm:col-span-2 space-y-4">
                 <div>
@@ -222,6 +237,7 @@ export default function AdminFeed() {
               <label className="label">Post Content <span className="text-red-500">*</span></label>
               <div className="border border-slate-200 rounded-xl overflow-hidden">
                 <SunEditor
+                  getSunEditorInstance={instance => { editor.current = instance; }}
                   setContents={form.content || ''}
                   onChange={(c) => setForm((p) => ({ ...p, content: c }))}
                   setOptions={{
@@ -282,7 +298,7 @@ export default function AdminFeed() {
                       </div>
                     )}
                     <div>
-                      <h3 className="font-bold text-slate-800 text-sm">{item.title}</h3>
+                      <h3 className="font-bold text-slate-800 text-sm">{item.title}</h3><p className="mt-1 text-xs font-semibold text-brand-600">{item.categories?.length ? item.categories.map(id => categories.find(row => row._id === id)?.name || 'Unavailable category').join(', ') : 'All categories'}</p>
                       <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-1">
                         <Calendar size={12} />
                         <span>Published on {fmtDate(item.createdAt)}</span>

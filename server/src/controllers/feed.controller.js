@@ -1,11 +1,31 @@
 import asyncHandler from 'express-async-handler';
 import Feed from '../models/Feed.js';
+import mongoose from 'mongoose';
+import Category from '../models/Category.js';
+import { subscriptionCategoryContext } from '../services/subscriptionCategory.service.js';
+
+async function feedFields(body) {
+  const fields = Object.fromEntries(['title', 'content', 'image', 'link', 'isActive'].filter(key => Object.hasOwn(body, key)).map(key => [key, body[key]]));
+  if (Object.hasOwn(body, 'categories')) {
+    if (!Array.isArray(body.categories) || body.categories.length > 50 || body.categories.some(id => typeof id !== 'string' || !mongoose.isValidObjectId(id))) throw Object.assign(new Error('Select valid feed categories.'), { statusCode: 400 });
+    const ids = [...new Set(body.categories)];
+    if (await Category.countDocuments({ _id: { $in: ids }, isActive: { $ne: false } }) !== ids.length) throw Object.assign(new Error('Select active feed categories.'), { statusCode: 400 });
+    fields.categories = ids;
+  }
+  return fields;
+}
 
 // @desc    Get active feed announcements
 // @route   GET /api/feed
 // @access  Public (Optionally authenticated)
 export const getFeed = asyncHandler(async (req, res) => {
-  const feeds = await Feed.find({ isActive: true })
+  res.set('Cache-Control', 'private, no-store');
+  const filter = { isActive: true };
+  if (req.user?.role !== 'admin' || req.query.category) {
+    const { category } = req.user || req.query.category ? await subscriptionCategoryContext(req.user, req.query.category) : { category: null };
+    filter.$or = [{ categories: { $exists: false } }, { categories: { $size: 0 } }, ...(category ? [{ categories: category._id }] : [])];
+  }
+  const feeds = await Feed.find(filter)
     .populate('comments.user', 'name avatar')
     .populate('likes.user', 'name avatar')
     .sort({ createdAt: -1 });
@@ -32,7 +52,7 @@ export const createFeed = asyncHandler(async (req, res) => {
     res.status(400);
     throw new Error('Title and content are required');
   }
-  const feed = await Feed.create({ title, content, image, link, isActive });
+  const feed = await Feed.create(await feedFields(req.body));
   res.status(201).json(feed);
 });
 
@@ -40,7 +60,7 @@ export const createFeed = asyncHandler(async (req, res) => {
 // @route   PUT /api/feed/:id
 // @access  Admin only
 export const updateFeed = asyncHandler(async (req, res) => {
-  const feed = await Feed.findByIdAndUpdate(req.params.id, req.body, {
+  const feed = await Feed.findByIdAndUpdate(req.params.id, { $set: await feedFields(req.body) }, {
     new: true,
     runValidators: true,
   });

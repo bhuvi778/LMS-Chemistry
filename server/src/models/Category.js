@@ -6,6 +6,7 @@ const categorySchema = new mongoose.Schema(
     subcategories: [{ type: String, trim: true }],
     icon: { type: String, default: '' },   // emoji e.g. "📘"
     color: { type: String, default: '' },  // tailwind gradient e.g. "from-blue-500 to-indigo-600"
+    isActive: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

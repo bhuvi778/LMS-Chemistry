@@ -26,6 +26,9 @@ import subscriberRoutes from './routes/subscriber.routes.js';
 import ebookRoutes from './routes/ebook.routes.js';
 import enquiryRoutes from './routes/enquiry.routes.js';
 import feedRoutes from './routes/feed.routes.js';
+import statusRoutes from './routes/status.routes.js';
+import reelRoutes from './routes/reels.routes.js';
+import chapterRevisionRoutes from './routes/chapterRevision.routes.js';
 import popupRoutes from './routes/popup.routes.js';
 import chatRoutes from './routes/chat.routes.js';
 import doubtRoutes from './routes/doubt.routes.js';
@@ -44,6 +47,11 @@ import prepArenaRoutes from './routes/prepArena.routes.js';
 import aiClassroomRoutes from './routes/aiClassroom.routes.js';
 import storeRoutes from './routes/store.routes.js';
 import pomodoroRoutes from './routes/pomodoro.routes.js';
+import lmsSubscriptionRoutes from './routes/lmsSubscription.routes.js';
+import mistakeBookRoutes from './routes/mistakeBook.routes.js';
+import notebookRoutes from './routes/notebook.routes.js';
+import audiobookRoutes from './routes/audiobooks.routes.js';
+import courseEmiRoutes from './routes/courseEmi.routes.js';
 import { seedDictionaryTerms } from './controllers/dictionary.controller.js';
 import { seedSkillCourses } from './services/skillCourseSeed.js';
 import { notFound, errorHandler } from './middleware/error.js';
@@ -51,6 +59,11 @@ import { attachLiveSocket } from './liveSocket.js';
 import { startNotificationScheduler } from './services/notificationScheduler.js';
 import { startPomodoroScheduler } from './services/pomodoroScheduler.js';
 import { startAccountInactivityScheduler } from './services/accountInactivityScheduler.js';
+import { startWhatsappScheduler } from './services/whatsappScheduler.js';
+import { startStatusScheduler } from './services/status.service.js';
+import { startReelScheduler } from './services/reelMedia.service.js';
+import { initializeReelChannels } from './services/reelChannels.service.js';
+import whatsappRoutes from './routes/whatsapp.routes.js';
 
 dotenv.config();
 
@@ -65,7 +78,7 @@ app.use(express.json({
   // Images are uploaded separately, while this higher limit keeps large tests editable.
   limit: '10mb',
   verify: (req, _res, buffer) => {
-    if (req.originalUrl === '/api/payment/razorpay/webhook') req.rawBody = Buffer.from(buffer);
+    if (req.originalUrl === '/api/payment/razorpay/webhook' || req.originalUrl === '/api/whatsapp/lead') req.rawBody = Buffer.from(buffer);
   },
 }));
 app.use(morgan('dev'));
@@ -77,6 +90,12 @@ app.use('/uploads', express.static(path.join(__dirname, '..', 'uploads')));
 app.get('/', (_req, res) => res.json({ ok: true, service: 'Ace2Examz LMS API' }));
 
 app.use('/api/auth', authRoutes);
+app.use('/api/whatsapp', whatsappRoutes);
+app.use('/api/lms-subscription', lmsSubscriptionRoutes);
+app.use('/api/mistake-book', mistakeBookRoutes);
+app.use('/api/notebooks', notebookRoutes);
+app.use('/api/audiobooks', audiobookRoutes);
+app.use('/api/course-emi', courseEmiRoutes);
 app.use('/api/courses', courseRoutes);
 app.use('/api/enroll', enrollRoutes);
 app.use('/api/admin', adminRoutes);
@@ -96,6 +115,9 @@ app.use('/api/subscribers', subscriberRoutes);
 app.use('/api/ebooks', ebookRoutes);
 app.use('/api/enquiries', enquiryRoutes);
 app.use('/api/feed', feedRoutes);
+app.use('/api/statuses', statusRoutes);
+app.use('/api/reels', reelRoutes);
+app.use('/api/chapter-revision', chapterRevisionRoutes);
 app.use('/api/popups', popupRoutes);
 app.use('/api/chats', chatRoutes);
 app.use('/api/doubts', doubtRoutes);
@@ -127,6 +149,8 @@ mongoose
   .connect(MONGO_URI)
   .then(async () => {
     console.log('✅ MongoDB connected');
+    await initializeReelChannels();
+    console.log('✅ Ace2Reels channels ready');
     try {
       await seedDictionaryTerms();
       console.log('✅ Chemistry dictionary defaults ready');
@@ -156,6 +180,9 @@ mongoose
       startNotificationScheduler();
       startPomodoroScheduler();
       startAccountInactivityScheduler();
+      startWhatsappScheduler();
+      startStatusScheduler();
+      startReelScheduler();
     });
   })
   .catch((err) => {

@@ -1,22 +1,28 @@
+import BrandLogo from '../components/BrandLogo.jsx';
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
 import { Mail, Lock, User, Loader2, Users } from 'lucide-react';
 import GoogleLoginButton from '../components/GoogleLoginButton.jsx';
+import { safeAuthRedirect } from '../utils/authRedirect.js';
+import TurnstileWidget, { useTurnstile } from '../components/TurnstileWidget.jsx';
 
 export default function Register() {
   const { register, pendingVerification, verifyEmail, cancelVerification, loading } = useAuth();
   const nav = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const [form, setForm] = useState({
     name: '', email: '', phone: '', password: '',
     referralCode: searchParams.get('ref') ? `REF-${searchParams.get('ref')}` : '',
   });
   const [emailOtp, setEmailOtp] = useState('');
+  const verification = useTurnstile();
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!verification.canSubmit) return toast.error('Please complete the security verification.');
     if (form.password.length < 6) {
       toast.error('Password must be at least 6 characters');
       return;
@@ -28,6 +34,7 @@ export default function Register() {
         phone: form.phone,
         password: form.password,
         referralCode: form.referralCode,
+        turnstileToken: verification.token,
       });
       if (res?.requiresVerification) {
         toast.success('Verification code sent to your email');
@@ -36,10 +43,12 @@ export default function Register() {
         if ('Notification' in window) {
           Notification.requestPermission().catch(() => {});
         }
-        nav(res.role === 'admin' ? '/admin' : '/student/dashboard', { replace: true });
+        nav(safeAuthRedirect(location.state?.from, res.role), { replace: true });
       }
     } catch (e) {
       toast.error(e.message);
+    } finally {
+      verification.reset();
     }
   };
 
@@ -54,7 +63,7 @@ export default function Register() {
       if ('Notification' in window) {
         Notification.requestPermission().catch(() => {});
       }
-      nav(u.role === 'admin' ? '/admin' : '/student/dashboard', { replace: true });
+      nav(safeAuthRedirect(location.state?.from, u.role), { replace: true });
     } catch (err) {
       toast.error(err.message);
       setEmailOtp('');
@@ -68,8 +77,7 @@ export default function Register() {
         <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12 order-2">
           <div className="max-w-md">
             <div className="flex items-center gap-3 mb-6">
-              <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-              <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+              <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
             </div>
             <h2 className="font-display text-4xl font-extrabold leading-tight">
               Verification Required
@@ -131,8 +139,7 @@ export default function Register() {
       <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12 order-2">
         <div className="max-w-md">
           <div className="flex items-center gap-3 mb-6">
-            <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-            <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+            <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
           </div>
           <h2 className="font-display text-4xl font-extrabold leading-tight">
             Start your Chemistry journey today
@@ -226,7 +233,8 @@ export default function Register() {
             </div>
             <p className="text-[11px] text-slate-400 mt-1">Your friend earns 5 Ace Coins when you sign up with their code.</p>
           </div>
-          <button disabled={loading} className="btn-primary w-full mt-6 justify-center">
+          <TurnstileWidget verification={verification} action="register" />
+          <button disabled={loading || !verification.canSubmit} className="btn-primary w-full mt-6 justify-center">
             {loading && <Loader2 className="animate-spin" size={16} />}
             Create account
           </button>
@@ -241,13 +249,14 @@ export default function Register() {
           </div>
 
           <GoogleLoginButton
+            verification={verification}
             referralCode={form.referralCode}
-            onSuccess={(u) => nav(u.role === 'admin' ? '/admin' : '/student/dashboard', { replace: true })}
+            onSuccess={(u) => nav(safeAuthRedirect(location.state?.from, u.role), { replace: true })}
           />
 
           <p className="text-sm text-slate-500 mt-5 text-center">
             Already have an account?{' '}
-            <Link to="/login" className="text-brand-700 font-semibold">
+            <Link to="/login" state={{ from: location.state?.from }} className="text-brand-700 font-semibold">
               Sign in
             </Link>
           </p>

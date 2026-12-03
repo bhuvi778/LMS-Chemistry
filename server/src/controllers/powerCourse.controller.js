@@ -1,6 +1,7 @@
 import asyncHandler from 'express-async-handler';
 import Course from '../models/Course.js';
 import Enrollment from '../models/Enrollment.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 import PowerCourseProgress from '../models/PowerCourseProgress.js';
 
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
@@ -101,7 +102,7 @@ export const getDashboardDailyTargets = asyncHandler(async (req, res) => {
     .populate('course')
     .sort({ createdAt: -1 });
 
-  const powerEnrollments = enrollments.filter((enrollment) => enrollment.course?.isPowerCourse);
+  const powerEnrollments = enrollments.filter((enrollment) => enrollment.course?.isPowerCourse && isEnrollmentActive(enrollment));
   if (powerEnrollments.length === 0) {
     return res.json([]);
   }
@@ -158,7 +159,7 @@ export const getStudentProgress = asyncHandler(async (req, res) => {
 
   // Check enrollment
   const enrolled = await Enrollment.findOne({ student: studentId, course: courseId });
-  if (!enrolled) {
+  if (!isEnrollmentActive(enrolled) && req.user.role !== 'admin') {
     res.status(403);
     throw new Error('You are not enrolled in this course.');
   }
@@ -190,7 +191,7 @@ export const completeStudentTask = asyncHandler(async (req, res) => {
 
   // Verify enrollment
   const enrolled = await Enrollment.findOne({ student: studentId, course: courseId });
-  if (!enrolled) {
+  if (!isEnrollmentActive(enrolled) && req.user.role !== 'admin') {
     res.status(403);
     throw new Error('You are not enrolled in this course.');
   }

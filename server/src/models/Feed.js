@@ -6,6 +6,7 @@ const feedSchema = new mongoose.Schema(
     content: { type: String, required: true }, // Rich text content support
     image: { type: String, default: '' }, // Banner/attachment image URL
     link: { type: String, default: '' }, // Redirect URL (e.g. course link)
+    categories: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Category' }],
     isActive: { type: Boolean, default: true, index: true },
     likes: [
       {

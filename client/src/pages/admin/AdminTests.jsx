@@ -72,7 +72,7 @@ export default function AdminTests() {
     try {
       const [testsResponse, categoriesResponse] = await Promise.all([
         api.get('/tests/admin/tests'),
-        api.get('/categories').catch(() => ({ data: [] })),
+        api.get('/categories/admin').catch(() => ({ data: [] })),
       ]);
       setTests(Array.isArray(testsResponse.data) ? testsResponse.data : []);
       setConfiguredCategories(Array.isArray(categoriesResponse.data) ? categoriesResponse.data : []);

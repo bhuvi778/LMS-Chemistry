@@ -259,6 +259,7 @@ export default function CoinsWallet() {
           </div>
           <div className="text-[11px] text-slate-500 font-semibold bg-slate-50 p-2.5 rounded-xl border border-slate-100 mt-3">
             Conversion Rate: 1 Coin = ₹1
+            <p className="mt-1">Use coins for up to 50% of the course or test series payable price after coupons.</p>
           </div>
         </div>
       </div>

@@ -7,6 +7,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import api from '../../api/client.js';
+import LmsSubscription from './LmsSubscription.jsx';
+import CourseInstallments from '../../components/CourseInstallments.jsx';
+import MistakeBookSubscription from '../../components/MistakeBookSubscription.jsx';
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 const dateLabel = (value) => value
@@ -64,6 +67,9 @@ export default function MySubscription() {
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
+      <LmsSubscription compact />
+      <MistakeBookSubscription />
+      <CourseInstallments />
       <section className="relative overflow-hidden rounded-[2rem] bg-gradient-to-br from-slate-950 via-indigo-950 to-violet-900 p-6 text-white shadow-[0_24px_70px_-35px_rgba(67,56,202,.8)] sm:p-9">
         <div className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-cyan-400/10 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-28 left-1/3 h-64 w-64 rounded-full bg-fuchsia-500/15 blur-3xl" />

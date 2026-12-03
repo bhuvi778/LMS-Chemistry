@@ -4,8 +4,8 @@ import { createPortal } from 'react-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
-import { getCheckoutPricing } from '../utils/pricing.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
+import { getCheckoutPricing, getCoinRedemption } from '../utils/pricing.js';
 import {
   Layers,
   Clock,
@@ -279,6 +279,7 @@ export default function TestSeriesDetail() {
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`);
         setBusy(false);
       });
@@ -300,8 +301,7 @@ export default function TestSeriesDetail() {
   let displayPrice = finalPrice;
   let coinDiscount = 0;
   if (redeemCoins && canRedeemCoins) {
-    const maxCoinsNeeded = Math.floor(finalPrice);
-    const coinsToRedeem = Math.min(user.coins || 0, maxCoinsNeeded);
+    const coinsToRedeem = getCoinRedemption(finalPrice, user.coins);
     coinDiscount = coinsToRedeem;
     displayPrice = Math.max(0, finalPrice - coinDiscount);
   }
@@ -542,6 +542,9 @@ export default function TestSeriesDetail() {
                     <p className="text-[10px] text-slate-500 font-semibold">
                       You have {user.coins || 0} coins · minimum {TEST_SERIES_COIN_MINIMUM} required
                     </p>
+                    <p className="text-[10px] text-slate-500 font-semibold">
+                      Redeem up to 50% of the payable price after coupons.
+                    </p>
                   </div>
                 </div>
                 <input
@@ -560,8 +563,7 @@ export default function TestSeriesDetail() {
               let baseAmt = initialAmt;
               let coinDiscountVal = 0;
               if (redeemCoins && canRedeemCoins) {
-                const maxCoinsNeeded = Math.floor(initialAmt);
-                const coinsToRedeem = Math.min(user.coins || 0, maxCoinsNeeded);
+                const coinsToRedeem = getCoinRedemption(initialAmt, user.coins);
                 coinDiscountVal = coinsToRedeem;
                 baseAmt = Math.max(0, initialAmt - coinDiscountVal);
               }

@@ -1,12 +1,13 @@
 import asyncHandler from 'express-async-handler';
 import BankTransferRequest from '../models/BankTransferRequest.js';
 import Enrollment from '../models/Enrollment.js';
+import CourseEmiAgreement from '../models/CourseEmiAgreement.js';
 import TestSeriesEnrollment from '../models/TestSeriesEnrollment.js';
 import Course from '../models/Course.js';
 import TestSeries from '../models/TestSeries.js';
 import User from '../models/User.js';
 import CoinRedemption from '../models/CoinRedemption.js';
-import { calculateInternetHandling } from '../utils/pricing.js';
+import { calculateInternetHandling, getCoinRedemption, calculateUpgradeDetails } from '../utils/pricing.js';
 
 const calculateValidityEndDate = (validitySystem) => {
   if (!validitySystem || validitySystem.type === 'lifetime') return null;
@@ -38,63 +39,69 @@ export const submitBankTransfer = asyncHandler(async (req, res) => {
     itemType, courseId, testSeriesId, planType,
     studentName, studentPhone, studentEmail, studentAddress,
     referenceNumber, screenshotUrl, notes,
-    baseAmount, redeemCoins,
+    redeemCoins,
   } = req.body;
 
-  if (!itemType || !baseAmount) {
-    res.status(400); throw new Error('itemType and baseAmount are required');
+  if (!['course', 'test_series'].includes(itemType)) {
+    res.status(400); throw new Error('A valid itemType is required');
   }
-  if (itemType === 'course' && courseId) {
-    const vodCourse = await Course.findById(courseId).select('isVodCourse isFree');
-    if (vodCourse?.isVodCourse && !vodCourse.isFree) {
-      res.status(400);
-      throw new Error('VOD subscriptions require Razorpay auto-debit mandate checkout; bank transfer is not supported');
-    }
+  const isCourse = itemType === 'course';
+  if (isCourse && await CourseEmiAgreement.exists({ student: req.user._id, course: courseId, status: { $in: ['pending', 'active'] } })) { res.status(409); throw new Error('Continue the existing EMI schedule instead of starting a full course transfer.'); }
+  const itemId = isCourse ? courseId : testSeriesId;
+  if (!itemId) {
+    res.status(400); throw new Error(isCourse ? 'courseId is required' : 'testSeriesId is required');
+  }
+  const item = await (isCourse ? Course : TestSeries).findById(itemId);
+  if (!item) { res.status(404); throw new Error(isCourse ? 'Course not found' : 'Test series not found'); }
+  const selectedPlan = planType || 'batch';
+  if (isCourse && !['batch', 'pro', 'infinity'].includes(selectedPlan)) {
+    res.status(400); throw new Error('Invalid course plan');
+  }
+  if (isCourse && item.isVodCourse && !item.isFree) {
+    res.status(400);
+    throw new Error('VOD subscriptions require Razorpay auto-debit mandate checkout; bank transfer is not supported');
+  }
+  if (isCourse && item.isAdmissionClosed) {
+    res.status(400); throw new Error('This batch admission has been closed.');
+  }
+  if (isCourse && !item.isPowerCourse && item.plans?.[selectedPlan]?.enabled === false) {
+    res.status(400); throw new Error('The selected course plan is not enabled');
   }
 
-  let finalBaseAmount = Number(baseAmount);
+  // Resolve the actual item/plan price on the server; submitted amounts cannot lower it.
+  let originalAmount = Number(item.price) || 0;
+  if (isCourse && !item.isPowerCourse && !item.isVodCourse) {
+    if (item.plans?.[selectedPlan]?.price > 0) originalAmount = item.plans[selectedPlan].price;
+    else if (selectedPlan === 'pro') originalAmount = Math.round(originalAmount * 1.25);
+    else if (selectedPlan === 'infinity') originalAmount = Math.round(originalAmount * 1.5);
+  }
+  const existing = await (isCourse ? Enrollment : TestSeriesEnrollment).findOne({
+    student: req.user._id, [isCourse ? 'course' : 'testSeries']: itemId,
+  });
+  if (existing) {
+    if (!isCourse) { res.status(400); throw new Error('You already have access to this test series'); }
+    const planOrder = { batch: 1, pro: 2, infinity: 3 };
+    if (planOrder[selectedPlan] <= planOrder[existing.planType || 'batch']) {
+      res.status(400); throw new Error('You are already enrolled in this plan or a higher plan');
+    }
+    originalAmount = calculateUpgradeDetails(originalAmount, existing, item).upgradeFee;
+  }
+  if (item.isFree || !Number.isFinite(originalAmount) || originalAmount <= 0) {
+    res.status(400); throw new Error('No bank transfer is required for this item');
+  }
+
+  let finalBaseAmount = originalAmount;
   let coinsRedeemed = 0;
   let coinDiscount = 0;
-
   if (redeemCoins) {
     const studentUser = await User.findById(req.user._id);
-    if ((studentUser.coins || 0) < 250) {
-      res.status(400);
-      throw new Error('Minimum 250 Ace Coins are required for redemption');
+    const minimumCoins = isCourse ? (item.isPowerCourse ? 30 : 250) : 50;
+    if ((studentUser.coins || 0) < minimumCoins) {
+      res.status(400); throw new Error(`Minimum ${minimumCoins} Ace Coins are required for redemption`);
     }
-    const maxCoinsNeeded = Math.floor(finalBaseAmount);
-    coinsRedeemed = Math.min(studentUser.coins || 0, maxCoinsNeeded);
+    coinsRedeemed = getCoinRedemption(finalBaseAmount, studentUser.coins);
     coinDiscount = coinsRedeemed;
-    finalBaseAmount = Math.max(0, finalBaseAmount - coinDiscount);
-  }
-
-  if (itemType === 'course' && courseId) {
-    const course = await Course.findById(courseId);
-    if (!course) {
-      res.status(404);
-      throw new Error('Course not found');
-    }
-    if (course.isAdmissionClosed) {
-      res.status(400);
-      throw new Error('This batch admission has been closed.');
-    }
-
-    const existing = await Enrollment.findOne({ student: req.user._id, course: courseId });
-    if (existing) {
-      const planOrder = { batch: 1, pro: 2, infinity: 3 };
-      if (planOrder[planType] <= planOrder[existing.planType]) {
-        res.status(400);
-        throw new Error(`You are already enrolled in the ${existing.planType.toUpperCase()} plan. Downgrade or same-plan upgrade is not allowed.`);
-      }
-
-      let newPlanPrice = course.price;
-      if (course.plans && course.plans[planType] && course.plans[planType].price > 0) {
-        newPlanPrice = course.plans[planType].price;
-      } else {
-        if (planType === 'pro') newPlanPrice = Math.round(course.price * 1.25);
-        else if (planType === 'infinity') newPlanPrice = Math.round(course.price * 1.5);
-      }
-    }
+    finalBaseAmount = Math.round((finalBaseAmount - coinDiscount) * 100) / 100;
   }
 
   // Seat limit check for Ace Infinity in bank transfer
@@ -122,9 +129,9 @@ export const submitBankTransfer = asyncHandler(async (req, res) => {
   const doc = await BankTransferRequest.create({
     student: req.user._id,
     itemType,
-    course: courseId || null,
-    planType: itemType === 'course' ? (planType || 'batch') : 'batch',
-    testSeries: testSeriesId || null,
+    course: isCourse ? courseId : null,
+    planType: isCourse ? selectedPlan : 'batch',
+    testSeries: isCourse ? null : testSeriesId,
     baseAmount: finalBaseAmount,
     handlingFee,
     handlingFeeRate: pricing.handlingFeeRate,
@@ -191,6 +198,7 @@ export const adminConfirmBankTransfer = asyncHandler(async (req, res) => {
   }
 
   request.status = 'confirmed';
+  if (request.itemType === 'course' && await CourseEmiAgreement.exists({ student: request.student, course: request.course, status: { $in: ['pending', 'active'] } })) { res.status(409); throw new Error('This student has an EMI schedule. Record the received installment from Sales → Student → Course EMI.'); }
   request.adminNote = req.body.adminNote || '';
   request.confirmedAt = new Date();
   request.confirmedBy = req.user._id;

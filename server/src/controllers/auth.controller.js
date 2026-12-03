@@ -3,13 +3,15 @@ import asyncHandler from 'express-async-handler';
 import bcrypt from 'bcryptjs';
 import nodemailer from 'nodemailer';
 import User from '../models/User.js';
+import Category from '../models/Category.js';
 import Session from '../models/Session.js';
 import OTP from '../models/OTP.js';
 import SystemSetting from '../models/SystemSetting.js';
 import CoinRedemption from '../models/CoinRedemption.js';
 import { signToken } from '../middleware/auth.js';
 import { sendWelcomeEmail } from '../services/email.js';
-import { sendSmsOtp, sendWhatsappOtp } from '../services/smsWhatsapp.js';
+import { sendWhatsappOtp, WHATSAPP_OTP_TTL_MS } from '../services/smsWhatsapp.js';
+import { notifyAccountSetup, notifyConsent, safelyNotify } from '../services/whatsappAutomation.service.js';
 import {
   ACQUISITION_SOURCE_OPTIONS,
   acquisitionSourceLabel,
@@ -72,6 +74,20 @@ const normalizeRegistrationProfile = (body = {}) => {
 
 /** SHA-256 of the raw JWT to store as session key */
 const hashToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
+
+const checkWhatsappOtpCooldown = async (userId, purpose, res) => {
+  const recentOtp = await OTP.findOne({
+    userId,
+    purpose,
+    channel: 'whatsapp',
+    createdAt: { $gt: new Date(Date.now() - 60 * 1000) },
+  });
+  if (recentOtp) {
+    res.set('Retry-After', '60');
+    res.status(429);
+    throw new Error('Please wait 60 seconds before requesting another WhatsApp OTP');
+  }
+};
 
 // Streak dates are calendar dates for the student, not UTC dates. The app is
 // India-focused, so keeping this in IST prevents a late-night login from
@@ -340,6 +356,8 @@ export const register = asyncHandler(async (req, res) => {
     isWhatsappVerified: false,
     referredBy: referrerStudentId,
   });
+
+  await safelyNotify(() => notifyAccountSetup(user));
 
   // Credit referrer with 50 coins
   if (referrerId) {
@@ -710,6 +728,7 @@ export const getCoinRedemptions = asyncHandler(async (req, res) => {
 export const updateMe = asyncHandler(async (req, res) => {
   const { name, phone, avatar, password, currentPassword, grade, stream, board, exams, language, city, state, category, profileType, skillDetails, communicationConsent } = req.body;
   const user = await User.findById(req.user._id);
+  const consentGranted = communicationConsent === true && user?.communicationConsent !== true;
   if (!user) { res.status(404); throw new Error('User not found'); }
   if (name) user.name = name;
   if (phone !== undefined && !user.isWhatsappVerified) user.phone = phone;
@@ -721,7 +740,12 @@ export const updateMe = asyncHandler(async (req, res) => {
   if (language !== undefined) user.language = language;
   if (city !== undefined) user.city = city;
   if (state !== undefined) user.state = state;
-  if (category !== undefined) user.category = category;
+  if (category !== undefined) {
+    if (typeof category !== 'string' || category.length > 120 || (category && !await Category.exists({ name: category, isActive: { $ne: false } }))) {
+      res.status(400); throw new Error('Select an active exam category.');
+    }
+    user.category = category;
+  }
   if (communicationConsent !== undefined) {
     if (typeof communicationConsent !== 'boolean') {
       res.status(400);
@@ -807,6 +831,7 @@ export const updateMe = asyncHandler(async (req, res) => {
       sendPasswordChangedEmail(user.email, user.name).catch(() => {});
     } catch (_) {}
   }
+  if (consentGranted) await safelyNotify(() => notifyConsent(user));
   res.json(safeUser(user));
 });
 
@@ -1110,17 +1135,18 @@ export const sendLoginOtp = asyncHandler(async (req, res) => {
     throw new Error('Account has been deactivated. Please contact support.');
   }
 
-  // Generate a 6-digit OTP
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  if (isPhone) await checkWhatsappOtpCooldown(user._id, 'login_otp', res);
+
+  const code = String(crypto.randomInt(100000, 1000000));
   const codeHash = await bcrypt.hash(code, 10);
 
   // Store in OTP collection with purpose 'login_otp'
   await OTP.deleteMany({ userId: user._id, purpose: 'login_otp' });
-  await OTP.create({
+  const otpRecord = await OTP.create({
     userId: user._id,
     email: user.email,
     codeHash,
-    expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
+    expiresAt: new Date(Date.now() + (isPhone ? WHATSAPP_OTP_TTL_MS : 10 * 60 * 1000)),
     purpose: 'login_otp',
     channel: isPhone ? 'whatsapp' : 'email',
     target: isPhone ? user.phone : user.email,
@@ -1128,8 +1154,11 @@ export const sendLoginOtp = asyncHandler(async (req, res) => {
 
   // Dispatch OTP
   if (isPhone) {
-    // Only WhatsApp integration, no SMS
-    await sendWhatsappOtp(user.phone, code);
+    if (!(await sendWhatsappOtp(user.phone, code))) {
+      await OTP.findByIdAndDelete(otpRecord._id);
+      res.status(502);
+      throw new Error('Unable to send WhatsApp OTP. Please try again shortly.');
+    }
   } else {
     await sendOtpEmail(user.email, code, user.name);
   }
@@ -1203,24 +1232,29 @@ export const requestPhoneVerification = asyncHandler(async (req, res) => {
     throw new Error('This WhatsApp number is already linked to another account. Please use a different number.');
   }
 
-  // Generate a 6-digit OTP
-  const code = String(Math.floor(100000 + Math.random() * 900000));
+  await checkWhatsappOtpCooldown(req.user._id, 'phone_verification', res);
+
+  const code = String(crypto.randomInt(100000, 1000000));
   const codeHash = await bcrypt.hash(code, 10);
 
   // Store in OTP collection with purpose 'phone_verification'
   await OTP.deleteMany({ userId: req.user._id, purpose: 'phone_verification' });
-  await OTP.create({
+  const otpRecord = await OTP.create({
     userId: req.user._id,
     email: req.user.email,
     codeHash,
-    expiresAt: new Date(Date.now() + 10 * 60 * 1000), // 10 minutes
+    expiresAt: new Date(Date.now() + WHATSAPP_OTP_TTL_MS),
     purpose: 'phone_verification',
     channel: 'whatsapp',
     target: targetVal,
   });
 
   // Dispatch OTP
-  await sendWhatsappOtp(targetVal, code);
+  if (!(await sendWhatsappOtp(targetVal, code))) {
+    await OTP.findByIdAndDelete(otpRecord._id);
+    res.status(502);
+    throw new Error('Unable to send WhatsApp OTP. Please try again shortly.');
+  }
 
   res.json({ success: true, message: 'Verification OTP sent to WhatsApp' });
 });
@@ -1364,6 +1398,8 @@ export const verifyPhoneVerification = asyncHandler(async (req, res) => {
     { new: true }
   );
 
+  await safelyNotify(() => notifyAccountSetup(updatedUser));
+  if (!req.user.communicationConsent || req.user.phone !== targetPhone) await safelyNotify(() => notifyConsent(updatedUser));
   res.json(safeUser(updatedUser));
 });
 

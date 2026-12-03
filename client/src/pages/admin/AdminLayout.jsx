@@ -1,3 +1,4 @@
+import BrandLogo from '../../components/BrandLogo.jsx';
 import { Component, useState, useEffect, useRef } from 'react';
 import { NavLink, Outlet, Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext.jsx';
@@ -60,6 +61,7 @@ const groups = [
       { to: '/admin/vod-batch', label: 'VOD Batch', icon: Video, badge: 'NEW' },
       { to: '/admin/live-classes', label: 'Live Classes', icon: Video },
       { to: '/admin/yt-lectures', label: 'YT Lectures', icon: Youtube },
+      { to: '/admin/chapter-revision', label: 'Chapter Revision', icon: BookOpen },
       { to: '/admin/ebooks', label: 'Library', icon: Library },
       { to: '/admin/doubts', label: 'Doubts', icon: HelpCircle },
       { to: '/admin/support/chat', label: 'Chat Support', icon: MessageSquare },
@@ -125,6 +127,8 @@ const groups = [
       { to: '/admin/students', label: 'Students', icon: Users },
       { to: '/admin/enrollments', label: 'Enrollments', icon: FileText },
       { to: '/admin/sales/subscriptions', label: 'Subscription', icon: CreditCard },
+      { to: '/admin/sales/lms-subscriptions', label: 'Ace Premium', icon: CreditCard },
+      { to: '/admin/sales/mistake-book-subscriptions', label: 'Ace2Rewise Mistake Subscription', icon: BookMarked },
       { to: '/admin/coupons', label: 'Coupons', icon: Tag },
       { to: '/admin/subscribers', label: 'Subscribers', icon: Mail },
       { to: '/admin/sales/push-notification', label: 'Push Notification', icon: Bell },
@@ -140,8 +144,11 @@ const groups = [
       { to: '/admin/content/topper', label: 'Toppers', icon: Trophy },
       { to: '/admin/content/review', label: 'Reviews', icon: MessageSquare },
       { to: '/admin/content/video', label: 'Videos', icon: Video },
+      { to: '/admin/content/app_feature', label: 'App Feature', icon: Video },
       { to: '/admin/marketing/enquiries', label: 'Enquiry', icon: Mail },
       { to: '/admin/marketing/feed', label: 'Feed', icon: Rss },
+      { to: '/admin/marketing/status', label: 'Status Channels', icon: Clock },
+      { to: '/admin/marketing/reels', label: 'Ace2Reels', icon: Video },
       { to: '/admin/ratings', label: 'Ratings', icon: Star },
     ],
   },
@@ -294,11 +301,7 @@ export default function AdminLayout() {
         onClick={() => setSidebarOpen(false)}
         className="flex items-center gap-3 px-5 py-4 border-b border-white/10 shrink-0"
       >
-        <img src="/Ace2exam_white (1).png" alt="Ace2Examz" className="h-8 w-auto object-contain" />
-        <div className="leading-tight">
-          <div className="text-white font-extrabold text-sm tracking-wide">Ace2Examz</div>
-          <div className="text-[10px] text-slate-400 font-medium">Admin Panel</div>
-        </div>
+        <BrandLogo dark alt="Ace2Examz" className="h-8 w-auto object-contain" />
       </Link>
 
       <nav className="flex-1 min-h-0 p-3 space-y-0.5 overflow-y-auto overscroll-contain pb-4">
@@ -356,7 +359,7 @@ export default function AdminLayout() {
                           : 'text-slate-500 hover:text-slate-200 hover:bg-white/5'
                           }`}
                       >
-                        <item.icon size={13} />
+                        <item.icon size={13} className="shrink-0" />
                         <span className="inline-flex items-start gap-1">
                           <span>{item.label}</span>
                           {item.badge && (

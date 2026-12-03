@@ -31,11 +31,14 @@ export default function Feed() {
   }, []);
 
   useEffect(() => {
+    let active = true;
+    setLoading(true); setError(null); setSelectedItem(null);
     api.get('/feed')
-      .then(r => setPosts(r.data?.posts || r.data || []))
-      .catch(() => setError('Failed to load feed'))
-      .finally(() => setLoading(false));
-  }, []);
+      .then(r => { if (active) setPosts(r.data?.posts || r.data || []); })
+      .catch(() => { if (active) setError('Failed to load feed'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [user?.category]);
 
   const handleLike = async (postId) => {
     try {

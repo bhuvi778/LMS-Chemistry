@@ -8,6 +8,9 @@ const testSeriesEnrollmentSchema = new mongoose.Schema(
     paymentId: { type: String, default: '' },
     paymentStatus: { type: String, enum: ['pending', 'paid', 'failed'], default: 'paid' },
     validUntil: { type: Date, default: null },
+    bundledFromEnrollment: { type: mongoose.Schema.Types.ObjectId, ref: 'Enrollment', default: null },
+    emiPaidCount: { type: Number, default: 0 },
+    emiAgreement: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseEmiAgreement', default: null },
   },
   { timestamps: true }
 );

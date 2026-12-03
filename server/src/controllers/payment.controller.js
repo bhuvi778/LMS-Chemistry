@@ -4,6 +4,7 @@ import asyncHandler from 'express-async-handler';
 import Course from '../models/Course.js';
 import TestSeries from '../models/TestSeries.js';
 import Enrollment from '../models/Enrollment.js';
+import CourseEmiAgreement from '../models/CourseEmiAgreement.js';
 import TestSeriesEnrollment from '../models/TestSeriesEnrollment.js';
 import mongoose from 'mongoose';
 import Payment from '../models/Payment.js';
@@ -12,7 +13,7 @@ import BankTransferRequest from '../models/BankTransferRequest.js';
 import CoinRedemption from '../models/CoinRedemption.js';
 import { generateInvoicePDF } from '../services/invoice.js';
 import { sendEnrollmentEmail, sendPaymentReceiptEmail, sendPlanUpgradeEmail, sendValidityExtensionEmail } from '../services/email.js';
-import { calculateInternetHandling } from '../utils/pricing.js';
+import { calculateInternetHandling, getCoinRedemption, calculateUpgradeDetails } from '../utils/pricing.js';
 
 const calculateValidityEndDate = (validitySystem) => {
   if (!validitySystem || validitySystem.type === 'lifetime') return null;
@@ -130,47 +131,6 @@ export const hasUsedCourseCoupon = async (courseId, userId) => {
   return !!used;
 };
 
-/** Helper to calculate prorated upgrade credit & new amount */
-const calculateUpgradeDetails = (newPlanPrice, existingEnrollment, courseObj) => {
-  if (!existingEnrollment) return { credit: 0, upgradeFee: newPlanPrice };
-
-  let oldPrice = existingEnrollment.pricePaid || 0;
-  
-  // Fallback for legacy/manual enrollments where pricePaid was stored as 0
-  if (oldPrice === 0 && courseObj) {
-    const oldPlan = existingEnrollment.planType || 'batch';
-    if (courseObj.plans && courseObj.plans[oldPlan] && courseObj.plans[oldPlan].price > 0) {
-      oldPrice = courseObj.plans[oldPlan].price;
-    } else {
-      if (oldPlan === 'batch') oldPrice = courseObj.price || 0;
-      else if (oldPlan === 'pro') oldPrice = Math.round((courseObj.price || 0) * 1.25);
-      else if (oldPlan === 'infinity') oldPrice = Math.round((courseObj.price || 0) * 1.5);
-    }
-  }
-
-  let credit = 0;
-  if (existingEnrollment.validUntil) {
-    const startDate = existingEnrollment.createdAt || new Date();
-    const totalMs = new Date(existingEnrollment.validUntil) - new Date(startDate);
-    const remainingMs = new Date(existingEnrollment.validUntil) - new Date();
-
-    if (totalMs > 0 && remainingMs > 0) {
-      credit = oldPrice * (remainingMs / totalMs);
-    }
-  } else {
-    // If lifetime (validUntil is null), credit is equal to the full pricePaid
-    credit = oldPrice;
-  }
-
-  // Round credit to 2 decimal places
-  credit = Math.round(credit * 100) / 100;
-  
-  // Upgrade Fee = NP - Credit
-  const upgradeFee = Math.max(0, Math.round((newPlanPrice - credit) * 100) / 100);
-
-  return { credit, upgradeFee };
-};
-
 const getPlanDisplayName = (course, planType) => {
   const planKey = planType || 'batch';
   return course?.plans?.[planKey]?.name || planKey.charAt(0).toUpperCase() + planKey.slice(1);
@@ -213,6 +173,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       throw new Error('This batch admission has been closed.');
     }
     const existing = await Enrollment.findOne({ student: req.user._id, course: courseId });
+    if (await CourseEmiAgreement.exists({ student: req.user._id, course: courseId, status: { $in: ['pending', 'active'] } })) { res.status(409); throw new Error('Continue your existing EMI installments from My Subscription before changing this course purchase.'); }
     if (req.body.isExtension) {
       if (!item.allowExtendValidity) {
         res.status(400);
@@ -321,8 +282,7 @@ export const createOrder = asyncHandler(async (req, res) => {
       res.status(400);
       throw new Error(`Minimum ${minimumCoins} Ace Coins are required for redemption on ${getCoinRedemptionLabel(item, isCourse)}`);
     }
-    const maxCoinsNeeded = Math.floor(finalAmount);
-    coinsRedeemed = Math.min(studentUser.coins || 0, maxCoinsNeeded);
+    coinsRedeemed = getCoinRedemption(finalAmount, studentUser.coins);
     coinDiscount = coinsRedeemed;
     finalAmount = Math.max(0, Math.round((finalAmount - coinDiscount) * 100) / 100);
   }
@@ -538,6 +498,8 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     razorpayOrderId,
     student: req.user._id,
     status: 'created',
+    itemType: { $nin: ['lms_subscription', 'mistake_book'] },
+    paymentKind: { $ne: 'installment' },
   });
   if (!payment) {
     res.status(404);
@@ -937,7 +899,7 @@ export const downloadInvoice = asyncHandler(async (req, res) => {
   let pdfBuffer;
   if (payment) {
     const itemDoc = payment.course || payment.testSeries;
-    const invoiceItemName = itemDoc?.title || payment.skillSectionTitle || payment.skillModuleTitle || 'Purchased Item';
+    const invoiceItemName = itemDoc?.title || payment.mistakeBookPlanName || payment.lmsPlanName || payment.skillSectionTitle || payment.skillModuleTitle || 'Purchased Item';
     const invoiceItemType = payment.course?.isPowerCourse
       ? 'power_course'
       : payment.course?.isVodCourse

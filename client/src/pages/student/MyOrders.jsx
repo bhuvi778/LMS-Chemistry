@@ -25,7 +25,7 @@ export default function MyOrders() {
       setEnrollments(enrollRes.data || []);
       setSeriesEnrollments(seriesRes.data || []);
       setCoinPurchases((coinRes.data || []).filter((req) => req.status === 'approved'));
-      setSkillPayments((paymentsRes.data || []).filter((payment) => ['skill_section', 'skill_module'].includes(payment.itemType)));
+      setSkillPayments((paymentsRes.data || []).filter((payment) => ['skill_section', 'skill_module', 'lms_subscription', 'mistake_book'].includes(payment.itemType) || payment.paymentKind === 'installment'));
       setStoreOrders(storeRes.data || []);
     } catch {
       toast.error('Failed to load purchase history');
@@ -56,7 +56,7 @@ export default function MyOrders() {
   };
 
   const allPurchases = [
-    ...enrollments.map(e => ({
+    ...enrollments.filter((e) => !e.emiAgreement).map(e => ({
       _id: e._id,
       type: 'course',
       title: e.course?.title || 'Deleted Course',
@@ -89,8 +89,8 @@ export default function MyOrders() {
     })),
     ...skillPayments.map((payment) => ({
       _id: payment._id,
-      type: 'skill_course',
-      title: payment.skillSectionTitle || payment.skillModuleTitle || (payment.skillCourseType === 'chem_labs' ? 'Chem Labs' : 'Vedic Maths'),
+      type: payment.paymentKind === 'installment' ? 'course' : payment.itemType === 'mistake_book' ? 'mistake_book' : payment.itemType === 'lms_subscription' ? 'lms_subscription' : 'skill_course',
+      title: payment.paymentKind === 'installment' ? `${payment.course?.title || 'Course'} · Installment ${payment.installmentNumber}` : payment.mistakeBookPlanName || payment.lmsPlanName || payment.skillSectionTitle || payment.skillModuleTitle || (payment.skillCourseType === 'chem_labs' ? 'Chem Labs' : 'Vedic Maths'),
       thumbnail: '',
       price: payment.amount,
       date: payment.updatedAt || payment.createdAt,
@@ -164,7 +164,7 @@ export default function MyOrders() {
                   )}
                   <div>
                     <span className="text-[9px] uppercase font-bold text-slate-400 tracking-wider">
-                      {purchase.type === 'course' ? 'Course Enrollment' : purchase.type === 'coin_purchase' ? 'Ace Coins Purchase' : purchase.type === 'skill_course' ? 'Chem / Vedic Course' : purchase.type === 'store_product' ? `Ace E- Store ${purchase.productType}` : 'Test Series Access'}
+                      {purchase.type === 'course' ? 'Course Enrollment' : purchase.type === 'coin_purchase' ? 'Ace Coins Purchase' : purchase.type === 'mistake_book' ? 'Ace2Rewise Mistake Book' : purchase.type === 'lms_subscription' ? 'Ace Premium' : purchase.type === 'skill_course' ? 'Chem / Vedic Course' : purchase.type === 'store_product' ? `Ace E- Store ${purchase.productType}` : 'Test Series Access'}
                     </span>
                     <h4 className="font-bold text-slate-800 text-xs sm:text-sm leading-snug">{purchase.title}</h4>
                     <div className="flex items-center gap-3 text-xs text-slate-500 mt-1">

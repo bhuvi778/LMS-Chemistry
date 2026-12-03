@@ -3,7 +3,7 @@ import { X, Upload, CheckCircle, Loader2, Building2, Copy, Check } from 'lucide-
 import api from '../api/client';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
-import { getCheckoutPricing } from '../utils/pricing';
+import { getCheckoutPricing, getCoinRedemption } from '../utils/pricing';
 
 const BANK_DETAILS = {
   beneficiary: 'KEYSTONE ACADEMY CONNECT (OPC) PRIVATE LIMITED',
@@ -14,7 +14,7 @@ const BANK_DETAILS = {
   bankAddress: '12 Steward Street, The Steward Building, London, E1 6FQ, GB',
 };
 
-export default function BankTransferModal({ isOpen, onClose, itemType, itemId, itemName, planType, baseAmount, initialRequest, redeemCoins }) {
+export default function BankTransferModal({ isOpen, onClose, itemType, itemId, itemName, planType, baseAmount, initialRequest, redeemCoins, minimumCoins = itemType === 'test_series' ? 50 : 250 }) {
   const { user } = useAuth();
   const [step, setStep] = useState(initialRequest && initialRequest.status === 'pending' ? 2 : 1);
   const [submittedRequest, setSubmittedRequest] = useState(initialRequest || null);
@@ -43,15 +43,14 @@ export default function BankTransferModal({ isOpen, onClose, itemType, itemId, i
 
   let finalBaseAmt = baseAmount;
   let coinDiscountVal = 0;
-  if (redeemCoins && user && (user.coins || 0) >= 250) {
-    const maxCoinsNeeded = Math.floor(baseAmount);
-    const coinsToRedeem = Math.min(user.coins || 0, maxCoinsNeeded);
+  if (redeemCoins && user && (user.coins || 0) >= minimumCoins) {
+    const coinsToRedeem = getCoinRedemption(baseAmount, user.coins);
     coinDiscountVal = coinsToRedeem;
     finalBaseAmt = Math.max(0, baseAmount - coinDiscountVal);
   }
 
   const checkoutPricing = getCheckoutPricing(finalBaseAmt);
-  const totalAmount = checkoutPricing.totalAmount;
+  const totalAmount = submittedRequest?.totalAmount ?? checkoutPricing.totalAmount;
 
   if (!isOpen) return null;
 
@@ -191,7 +190,7 @@ export default function BankTransferModal({ isOpen, onClose, itemType, itemId, i
                 </div>
                 {coinDiscountVal > 0 && (
                   <div className="flex justify-between text-sm text-emerald-600 font-bold">
-                    <span>Coin Discount</span>
+                    <span>Coin Discount (up to 50%)</span>
                     <span>- ₹{coinDiscountVal.toFixed(2)}</span>
                   </div>
                 )}

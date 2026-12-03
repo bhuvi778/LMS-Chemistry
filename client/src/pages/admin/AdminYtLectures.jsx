@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Edit2, FileText, Layers, Loader2, Plus, Save, Search, Trash2, Upload, X, Youtube } from 'lucide-react';
+import { BookOpen, Edit2, FileText, Layers, Loader2, Plus, Save, Search, Trash2, X, Youtube } from 'lucide-react';
 import api from '../../api/client.js';
 import toast from 'react-hot-toast';
+import LectureFields from '../../components/admin/LectureFields.jsx';
 
 const blankLecture = {
   category: '',
@@ -38,7 +39,7 @@ export default function AdminYtLectures() {
   const load = () => {
     setLoading(true);
     return Promise.all([
-      api.get('/categories'),
+      api.get('/categories/admin'),
       api.get('/yt-playlists/admin'),
     ])
       .then(([categoryRes, playlistRes]) => {
@@ -359,112 +360,7 @@ export default function AdminYtLectures() {
               </div>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-3">
-              <div>
-                <label className="label">Lecture Title *</label>
-                <input
-                  required
-                  className="input"
-                  value={editing.title}
-                  onChange={(e) => setEditing((prev) => ({ ...prev, title: e.target.value }))}
-                  placeholder="e.g. Chemical Bonding Lecture 01"
-                />
-              </div>
-              <div>
-                <label className="label">Duration</label>
-                <input
-                  className="input"
-                  value={editing.duration}
-                  onChange={(e) => setEditing((prev) => ({ ...prev, duration: e.target.value }))}
-                  placeholder="e.g. 45 min"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="label">YouTube Lecture Link *</label>
-              <input
-                required
-                className="input"
-                value={editing.youtubeUrl}
-                onChange={(e) => setEditing((prev) => ({ ...prev, youtubeUrl: e.target.value }))}
-                placeholder="https://www.youtube.com/watch?v=..."
-              />
-            </div>
-
-            <div className="grid md:grid-cols-[1fr_auto] gap-3 items-end">
-              <div>
-                <label className="label">Class Notes PDF Link</label>
-                <input
-                  className="input"
-                  value={editing.notesPdfUrl}
-                  onChange={(e) => setEditing((prev) => ({ ...prev, notesPdfUrl: e.target.value }))}
-                  placeholder="Paste PDF URL or upload"
-                />
-              </div>
-              <label className="btn-outline justify-center cursor-pointer">
-                {uploading ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />}
-                {uploading ? 'Uploading...' : 'Upload PDF'}
-                <input
-                  type="file"
-                  accept="application/pdf"
-                  className="hidden"
-                  onChange={(e) => handleNotesUpload(e.target.files?.[0])}
-                  disabled={uploading}
-                />
-              </label>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-3">
-              <div>
-                <label className="label">Notes Button Title</label>
-                <input
-                  className="input"
-                  value={editing.notesTitle}
-                  onChange={(e) => setEditing((prev) => ({ ...prev, notesTitle: e.target.value }))}
-                  placeholder="Class Notes PDF"
-                />
-              </div>
-              <div>
-                <label className="label">Display Order</label>
-                <input
-                  type="number"
-                  className="input"
-                  value={editing.order}
-                  onChange={(e) => setEditing((prev) => ({ ...prev, order: Number(e.target.value) }))}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="label">Description</label>
-              <textarea
-                className="input min-h-[80px]"
-                value={editing.description}
-                onChange={(e) => setEditing((prev) => ({ ...prev, description: e.target.value }))}
-                placeholder="Optional class details..."
-              />
-            </div>
-
-            {editing.notesPdfUrl && (
-              <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-100 rounded-xl px-3 py-2">
-                <FileText size={13} />
-                <span className="truncate flex-1">{editing.notesPdfUrl}</span>
-              </div>
-            )}
-
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id="ytActive"
-                checked={editing.isActive}
-                onChange={(e) => setEditing((prev) => ({ ...prev, isActive: e.target.checked }))}
-                className="w-4 h-4 accent-brand-600"
-              />
-              <label htmlFor="ytActive" className="text-sm font-semibold text-slate-700 cursor-pointer">
-                Active and visible to students
-              </label>
-            </div>
+            <LectureFields value={editing} onChange={(key, value) => setEditing(previous => ({ ...previous, [key]: value }))} onUpload={handleNotesUpload} uploading={uploading} disabled={saving} />
 
             <div className="flex flex-wrap gap-2">
               <button type="submit" disabled={saving || uploading} className="btn-primary">

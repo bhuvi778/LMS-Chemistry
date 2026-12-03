@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 
-const ytPlaylistLectureSchema = new mongoose.Schema(
+export const ytPlaylistLectureSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
     youtubeUrl: { type: String, required: true, trim: true },

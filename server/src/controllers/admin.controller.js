@@ -947,7 +947,7 @@ export const upcomingLiveClasses = asyncHandler(async (req, res) => {
   let query = baseQuery;
 
   if (req.user && req.user.role !== 'admin') {
-    const myEnrolls = await Enrollment.find({ student: req.user._id }).select('course');
+    const myEnrolls = await Enrollment.find({ student: req.user._id, paymentStatus: 'paid', isPaused: { $ne: true }, $or: [{ validUntil: null }, { validUntil: { $gt: new Date() } }] }).select('course');
     const myCourseIds = myEnrolls.map((e) => e.course);
     query = {
       ...baseQuery,
@@ -967,7 +967,7 @@ export const upcomingLiveClasses = asyncHandler(async (req, res) => {
 export const allLiveClassesForStudent = asyncHandler(async (req, res) => {
   let courseFilter = {};
   if (req.user && req.user.role !== 'admin') {
-    const myEnrolls = await Enrollment.find({ student: req.user._id }).select('course');
+    const myEnrolls = await Enrollment.find({ student: req.user._id, paymentStatus: 'paid', isPaused: { $ne: true }, $or: [{ validUntil: null }, { validUntil: { $gt: new Date() } }] }).select('course');
     const myCourseIds = myEnrolls.map((e) => e.course);
     courseFilter = studentLiveClassAccessFilter(req.user._id, myCourseIds);
   }
@@ -1222,6 +1222,7 @@ export const adminEnrollStudent = asyncHandler(async (req, res) => {
 
   const existing = await Enrollment.findOne({ student: student._id, course: courseId });
   if (existing) {
+    if (existing.emiAgreement) { res.status(409); throw new Error('Manage this student’s installments in the Course EMI section. Re-allotment cannot replace an EMI enrollment.'); }
     existing.planType = pType;
     existing.pricePaid = 0;
     existing.paymentStatus = 'paid';
@@ -1641,6 +1642,12 @@ export const adminExtendEnrollmentValidity = asyncHandler(async (req, res) => {
     throw new Error('Enrollment not found');
   }
   enrollment.validUntil = validUntil ? new Date(validUntil) : null;
+  if (isCourse && enrollment.emiAgreement) {
+    if (planType && planType !== enrollment.planType) { res.status(409); throw new Error('Complete EMI before changing the course plan.'); }
+    enrollment.courseValidUntil = enrollment.validUntil;
+    const Agreement = (await import('../models/CourseEmiAgreement.js')).default;
+    await Agreement.updateOne({ _id: enrollment.emiAgreement }, { $set: { courseValidUntil: enrollment.courseValidUntil } });
+  }
   if (isCourse) {
     const course = await Course.findById(enrollment.course).select('isVodCourse isPowerCourse plans');
     if (!course) {

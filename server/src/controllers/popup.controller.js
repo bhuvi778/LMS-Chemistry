@@ -1,11 +1,26 @@
 import asyncHandler from 'express-async-handler';
 import Popup from '../models/Popup.js';
 
+const editableFields = ['title', 'description', 'image', 'video', 'videoRatio', 'link', 'buttonText', 'type', 'isActive'];
+const popupFields = (body) => Object.fromEntries(editableFields.filter((key) => Object.hasOwn(body, key)).map((key) => [key, body[key]]));
+
+function validatePopup(popup) {
+  const error = popup.validateSync();
+  if (error) throw Object.assign(new Error(Object.values(error.errors).map((item) => item.message).join(' ')), { statusCode: 400 });
+  if (popup.link && !/^(\/(?!\/|\\)|https?:\/\/)/i.test(popup.link)) {
+    throw Object.assign(new Error('Use a relative page link starting with / or a full https:// URL.'), { statusCode: 400 });
+  }
+  if (popup.video && !/^(\/(?!\/|\\)|https?:\/\/)/i.test(popup.video)) {
+    throw Object.assign(new Error('Use an uploaded video or a direct https:// video URL.'), { statusCode: 400 });
+  }
+}
+
 // @desc    Get the active popup (there should be only one)
 // @route   GET /api/popups/active
-// @access  Public
+// @access  Authenticated
 export const getActivePopup = asyncHandler(async (req, res) => {
-  const popup = await Popup.findOne({ isActive: true });
+  res.set('Cache-Control', 'no-store');
+  const popup = await Popup.findOne({ isActive: true }).sort({ updatedAt: -1, _id: -1 });
   res.json(popup || null);
 });
 
@@ -21,18 +36,10 @@ export const listPopups = asyncHandler(async (req, res) => {
 // @route   POST /api/popups
 // @access  Admin only
 export const createPopup = asyncHandler(async (req, res) => {
-  const { title, description, image, link, buttonText, isActive } = req.body;
-  if (!title) {
-    res.status(400);
-    throw new Error('Title is required');
-  }
-
-  // If set to active, deactivate all other popups
-  if (isActive) {
-    await Popup.updateMany({}, { isActive: false });
-  }
-
-  const popup = await Popup.create({ title, description, image, link, buttonText, isActive });
+  const popup = new Popup(popupFields(req.body));
+  validatePopup(popup);
+  await popup.save();
+  if (popup.isActive) await Popup.updateMany({ _id: { $ne: popup._id } }, { isActive: false });
   res.status(201).json(popup);
 });
 
@@ -40,20 +47,15 @@ export const createPopup = asyncHandler(async (req, res) => {
 // @route   PUT /api/popups/:id
 // @access  Admin only
 export const updatePopup = asyncHandler(async (req, res) => {
-  // If activating this popup, deactivate all other popups
-  if (req.body.isActive === true) {
-    await Popup.updateMany({ _id: { $ne: req.params.id } }, { isActive: false });
-  }
-
-  const popup = await Popup.findByIdAndUpdate(req.params.id, req.body, {
-    new: true,
-    runValidators: true,
-  });
-
+  const popup = await Popup.findById(req.params.id);
   if (!popup) {
     res.status(404);
     throw new Error('Popup not found');
   }
+  popup.set(popupFields(req.body));
+  validatePopup(popup);
+  await popup.save();
+  if (popup.isActive) await Popup.updateMany({ _id: { $ne: popup._id } }, { isActive: false });
   res.json(popup);
 });
 

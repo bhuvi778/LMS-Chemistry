@@ -1,0 +1,28 @@
+.promo-popup{position:fixed;box-sizing:border-box;border:1px solid #e2e8f0;border-radius:1.5rem;padding:0;background:#fff;color:#0f172a;box-shadow:0 20px 70px #0f172a40;overflow-y:auto;overscroll-behavior:contain;isolation:isolate}
+.promo-popup::backdrop{background:#0f172a99;backdrop-filter:blur(3px)}
+.promo-popup-open body,.promo-popup-open main[data-tour-id="page-content"]{overflow:hidden!important}
+.promo-popup-modal{inset:0;margin:auto;width:calc(100% - 2rem);max-width:28rem;max-height:calc(100dvh - 2rem - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));animation:promo-popup-appear .25s ease-out}
+.promo-popup-bottom_sheet{inset:auto 0 0;margin:0 auto;width:100%;max-width:36rem;max-height:calc(100dvh - 1rem - env(safe-area-inset-top,0px));border-bottom:0;border-radius:1.5rem 1.5rem 0 0;padding-bottom:env(safe-area-inset-bottom,0px);animation:promo-popup-sheet .3s ease-out}
+.promo-popup-floating{z-index:90;left:max(1rem,env(safe-area-inset-left,0px));bottom:calc(1rem + env(safe-area-inset-bottom,0px));width:min(16rem,calc(100vw - 6.5rem));max-height:min(65dvh,36rem);border-radius:1.125rem;animation:promo-popup-slide .3s ease-out}
+.promo-popup-floating.promo-popup-student{bottom:calc(6.5rem + env(safe-area-inset-bottom,0px))}
+.promo-popup-close{position:absolute;z-index:2;top:.5rem;right:.5rem;display:grid;place-items:center;width:44px;height:44px;flex-shrink:0;border:1px solid #cbd5e1;border-radius:50%;background:#fffffff2;color:#334155;box-shadow:0 2px 8px #0f172a20;cursor:pointer}
+.promo-popup-toolbar{position:sticky;top:0;z-index:3;height:0}
+.promo-popup-close:hover{background:#f1f5f9}.promo-popup-close:focus-visible,.promo-popup-action:focus-visible{outline:3px solid #6366f1;outline-offset:2px}
+.promo-popup-image{display:block;width:100%;height:auto;object-fit:contain;background:#f8fafc}
+.promo-popup-video-wrap{position:relative;width:100%;max-height:62dvh;background:#080c13}.promo-popup-video{display:block;width:100%;height:100%;max-height:62dvh;object-fit:contain}.promo-popup-video-error{position:absolute;inset:35% 1rem auto;padding:.75rem;background:#101722e6;color:#fff;text-align:center;font-size:.8125rem}.promo-popup-video-wrap+.promo-popup-copy{padding-top:1.25rem}.promo-popup-floating .promo-popup-video-wrap,.promo-popup-floating .promo-popup-video{max-height:35dvh}
+.promo-popup-modal .promo-popup-image,.promo-popup-bottom_sheet .promo-popup-image{max-height:55dvh}
+.promo-popup-bottom_sheet .promo-popup-image{max-height:72dvh}
+.promo-popup-floating .promo-popup-image{max-height:40dvh}
+.promo-popup-copy{padding:3.5rem 1.5rem 1.5rem;text-align:center;overflow-wrap:anywhere}
+.promo-popup-image+.promo-popup-copy{padding-top:1.25rem}
+.promo-popup-copy h2{font-size:1.25rem;font-weight:800;line-height:1.35}
+.promo-popup-copy p{margin-top:.75rem;font-size:.875rem;line-height:1.6;color:#64748b;white-space:pre-line}
+.promo-popup-action{display:flex;width:100%;justify-content:center;margin-top:1rem;padding:.75rem 1rem;min-height:44px;font-size:.875rem;font-weight:700}
+.promo-popup-handle{width:2.5rem;height:4px;border-radius:999px;margin:.75rem auto;background:#cbd5e1}
+.promo-popup-floating .promo-popup-copy{padding:3.5rem 1rem 1rem}.promo-popup-floating .promo-popup-image+.promo-popup-copy{padding-top:1rem}.promo-popup-floating h2{font-size:1rem}.promo-popup-floating p{font-size:.75rem;line-height:1.5}.promo-popup-floating .promo-popup-action{font-size:.8125rem;margin-top:.75rem}
+.dark .promo-popup{background:#0f172a;color:#f1f5f9;border-color:#334155}.dark .promo-popup-copy p{color:#cbd5e1}.dark .promo-popup-image{background:#1e293b}.dark .promo-popup-close{background:#1e293bf2;color:#e2e8f0;border-color:#475569}
+@media(min-width:1024px){.promo-popup-floating{width:18rem}.promo-popup-floating.promo-popup-student{left:17rem;bottom:1rem}}
+@media(prefers-reduced-motion:reduce){.promo-popup{animation:none}}
+@keyframes promo-popup-appear{from{opacity:0;transform:translateY(1rem) scale(.96)}to{opacity:1;transform:none}}
+@keyframes promo-popup-slide{from{opacity:0;transform:translateY(2rem)}to{opacity:1;transform:none}}
+@keyframes promo-popup-sheet{from{transform:translateY(100%)}to{transform:none}}

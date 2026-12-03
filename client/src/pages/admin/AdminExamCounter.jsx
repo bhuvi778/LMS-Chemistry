@@ -45,7 +45,7 @@ export default function AdminExamCounter() {
     setLoading(true);
     try {
       const [catsRes, countsRes] = await Promise.all([
-        api.get('/categories'),
+        api.get('/categories/admin'),
         api.get('/exam-countdown')
       ]);
       setCategories(catsRes.data);

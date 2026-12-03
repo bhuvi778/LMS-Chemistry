@@ -6,7 +6,7 @@ import { MessageCircle, X, Send, AlertCircle, User, Loader2, Trash2 } from 'luci
 import toast from 'react-hot-toast';
 import { playNotificationSound } from '../utils/audio.js';
 
-export default function SupportChatWidget() {
+export default function SupportChatWidget({ aboveMobileNav = false }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -189,7 +189,7 @@ export default function SupportChatWidget() {
   const myId = String(user._id);
 
   return (
-    <div className="fixed bottom-6 right-6 z-50 font-sans">
+    <div className={`support-chat-widget fixed right-4 sm:right-6 z-50 font-sans ${aboveMobileNav ? 'bottom-[calc(7.5rem+env(safe-area-inset-bottom,0px))] lg:bottom-6' : 'bottom-6'}`}>
       {/* Floating Button */}
       {!open && (
         <button
@@ -208,7 +208,7 @@ export default function SupportChatWidget() {
 
       {/* Chat Drawer */}
       {open && (
-        <div className="w-80 sm:w-96 h-[500px] bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden">
+        <div className={`w-[min(24rem,calc(100vw-2rem))] h-[500px] ${aboveMobileNav ? 'max-h-[calc(100dvh-9rem-env(safe-area-inset-bottom,0px))] lg:max-h-[calc(100dvh-3rem)]' : 'max-h-[calc(100dvh-3rem)]'} bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col overflow-hidden`}>
           {/* Header */}
           <div className="bg-gradient-to-r from-brand-600 to-violet-600 text-white p-4 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-3">
@@ -235,6 +235,7 @@ export default function SupportChatWidget() {
               <button
                 type="button"
                 onClick={() => setOpen(false)}
+                aria-label="Close support chat"
                 className="p-1.5 rounded-lg hover:bg-white/10 text-white/80 hover:text-white transition"
               >
                 <X size={18} />

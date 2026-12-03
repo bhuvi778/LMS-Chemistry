@@ -71,6 +71,11 @@ export const autoResumeEnrollmentIfNeeded = async (enrollment) => {
   ) {
     const elapsedDays = enrollment.lastPauseDuration || 30;
     const extensionMs = elapsedDays * 24 * 60 * 60 * 1000;
+    if (enrollment.emiAgreement && !enrollment.bundledFromEnrollment && enrollment.courseValidUntil) {
+      enrollment.courseValidUntil = new Date(new Date(enrollment.courseValidUntil).getTime() + extensionMs);
+      const Agreement = (await import('../models/CourseEmiAgreement.js')).default;
+      await Agreement.updateOne({ _id: enrollment.emiAgreement }, { $set: { courseValidUntil: enrollment.courseValidUntil } });
+    }
     
     if (enrollment.validUntil) {
       enrollment.validUntil = new Date(new Date(enrollment.validUntil).getTime() + extensionMs);

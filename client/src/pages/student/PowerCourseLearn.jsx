@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import SecureAceVideo from '../../components/SecureAceVideo.jsx';
+import MistakeBookCourseLink from '../../components/MistakeBookCourseLink.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 
 export default function PowerCourseLearn() {
@@ -282,6 +283,7 @@ export default function PowerCourseLearn() {
       </Link>
 
       {/* ── TOP HERO HEADER BANNER ── */}
+      <MistakeBookCourseLink course={course} />
       <div className="relative overflow-hidden rounded-3xl bg-slate-900 border border-slate-800 text-white p-6 md:p-8 shadow-2xl flex flex-col lg:flex-row justify-between gap-6">
         <div className="absolute top-0 right-0 -mt-12 -mr-12 w-64 h-64 bg-brand-500/10 rounded-full blur-3xl" />
         <div className="absolute bottom-0 left-0 -mb-12 -ml-12 w-64 h-64 bg-indigo-500/10 rounded-full blur-3xl" />

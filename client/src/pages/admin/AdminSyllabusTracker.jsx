@@ -50,7 +50,7 @@ export default function AdminSyllabusTracker() {
 
   useEffect(() => {
     fetchSyllabus();
-    api.get('/categories')
+    api.get('/categories/admin')
       .then(res => setCategories(res.data))
       .catch(() => {});
   }, []);

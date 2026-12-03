@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, Save, Plus, Trash2, ChevronDown, ChevronUp, Loader2 } from 'lucide-react';
 import SunEditor from 'suneditor-react';
 import 'suneditor/dist/css/suneditor.min.css';
+import CoursePlanOptions from '../../components/admin/CoursePlanOptions.jsx';
 
 const empty = {
   title: '',
@@ -37,6 +38,8 @@ const empty = {
   discountCoupon: { code: '', discountType: 'percent', discountValue: 0, isActive: false }, // legacy
   isCombo: false,
   isFree: false,
+  mistakeBook: { enabled: false, plans: ['batch', 'pro', 'infinity'] },
+  acePremium: { enabled: false, plans: [] },
   comboDescription: '',
   comboCourses: [],
   comboVodCourses: [],
@@ -89,7 +92,7 @@ export default function AdminCourseForm() {
   const edit = !!id;
 
   useEffect(() => {
-    api.get('/categories').then((r) => setCategories(r.data));
+    api.get('/categories/admin').then((r) => setCategories(r.data));
     api.get('/courses?includeUnpublished=true').then((r) => setAllCourses(r.data)).catch(() => {});
     api.get('/courses?includeUnpublished=true&isPowerCourse=true').then((r) => setAllPowerCourses(r.data)).catch(() => {});
     api.get('/courses?includeUnpublished=true&isVodCourse=true').then((r) => setAllVodCourses(r.data)).catch(() => {});
@@ -132,6 +135,8 @@ export default function AdminCourseForm() {
           d.syllabus = d.syllabus.map((s) => ({ title: s, description: '' }));
         }
         if (d.isFree === undefined) d.isFree = false;
+        if (!d.mistakeBook) d.mistakeBook = { ...empty.mistakeBook };
+        if (!d.acePremium) d.acePremium = { enabled: false, plans: [] };
         if (!d.comboCourses) {
           d.comboCourses = [];
         } else if (Array.isArray(d.comboCourses)) {
@@ -310,6 +315,7 @@ export default function AdminCourseForm() {
   const submit = async (e) => {
     e.preventDefault();
     if (!form.categories?.length) { toast.error('Select at least one category'); return; }
+    if (form.mistakeBook?.enabled && !isPowerMode && !isVodMode && !form.mistakeBook.plans?.length) { toast.error('Select at least one plan for Ace2Rewise Mistake Book'); return; }
 
     if (!form.isFree && !isPowerMode && !isVodMode) {
       const enabledPlans = ['batch', 'pro', 'infinity'].filter(
@@ -337,6 +343,7 @@ export default function AdminCourseForm() {
     try {
       // Keep legacy category field in sync with first selected category
       const payload = { ...form, category: form.categories[0] || '' };
+      if ((isPowerMode || isVodMode) && payload.mistakeBook?.enabled) payload.mistakeBook = { ...payload.mistakeBook, plans: ['batch'] };
       // Clean up highlights: remove trailing empty lines before saving
       if (Array.isArray(payload.highlights)) {
         payload.highlights = payload.highlights.map(h => h.trim()).filter(Boolean);
@@ -361,7 +368,7 @@ export default function AdminCourseForm() {
         payload.allowExtendValidity = false;
         payload.allowFreeze = false;
         payload.timetable = [];
-        payload.isFeatured = false;
+        payload.isFeatured = Boolean(form.isFeatured);
       } else if (isVodMode) {
         payload.isVodCourse = true;
         payload.isPowerCourse = false;
@@ -1051,6 +1058,7 @@ export default function AdminCourseForm() {
                         </div>
                       </div>
                     )}
+                  <CoursePlanOptions form={form} setForm={setForm} planKey="batch" />
                   </div>
 
                   {/* Pro Plan */}
@@ -1133,6 +1141,7 @@ export default function AdminCourseForm() {
                         </div>
                       </div>
                     )}
+                  <CoursePlanOptions form={form} setForm={setForm} planKey="pro" />
                   </div>
 
                   {/* Infinity Plan */}
@@ -1385,6 +1394,7 @@ export default function AdminCourseForm() {
                         </>}
                       </div>
                     )}
+                    <CoursePlanOptions form={form} setForm={setForm} planKey="infinity" />
                   </div>
                 </div>
               )
@@ -1795,15 +1805,21 @@ export default function AdminCourseForm() {
               <input type="checkbox" checked={form.isPublished} onChange={(e) => set('isPublished', e.target.checked)} />
               <span className="font-semibold text-sm">Published</span>
             </label>
-            {!isPowerMode && !isVodMode && (
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={form.isFeatured} onChange={(e) => set('isFeatured', e.target.checked)} />
               <span className="font-semibold text-sm">Featured on home</span>
             </label>
-            )}
           </div>
 
+          {(isPowerMode || isVodMode) && <section className="card p-6"><CoursePlanOptions form={form} setForm={setForm} planKey="batch" allowEmi={!isVodMode} /></section>}
           {/* Additional (Optional) Settings */}
+          <section className="card p-6 space-y-4">
+            <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide border-b pb-2">Ace2Rewise Mistake Book <span className="text-slate-400 font-normal normal-case">(Optional add-on)</span></h2>
+            <label className="flex items-center gap-3"><input type="checkbox" checked={form.mistakeBook?.enabled || false} onChange={(event) => set('mistakeBook', { plans: ['batch', 'pro', 'infinity'], ...form.mistakeBook, enabled: event.target.checked })} /><span className="font-semibold text-sm">Include unlimited Ace2Rewise Mistake Book with this course</span></label>
+            <p className="text-xs text-slate-500">Students can capture question photos, record voice explanations and revise with a personal schedule. Access follows active, unpaused enrollment validity. Saved entries remain available for revision after expiry.</p>
+            {form.mistakeBook?.enabled && !isPowerMode && !isVodMode && <div className="flex flex-wrap gap-5">{['batch', 'pro', 'infinity'].map((plan) => <label className="flex items-center gap-2 text-sm" key={plan}><input type="checkbox" checked={(form.mistakeBook.plans || []).includes(plan)} onChange={(event) => set('mistakeBook', { ...form.mistakeBook, plans: event.target.checked ? [...(form.mistakeBook.plans || []), plan] : (form.mistakeBook.plans || []).filter((value) => value !== plan) })} />{form.plans?.[plan]?.name || ({ batch: 'Starter', pro: 'Pro', infinity: 'Infinity' })[plan]}</label>)}</div>}
+            {form.mistakeBook?.enabled && !form.mistakeBook.plans?.length && <p className="text-sm text-amber-700">Select at least one plan to grant Mistake Book access.</p>}
+          </section>
           <div className="card p-6 space-y-4">
             <h2 className="font-bold text-slate-700 text-sm uppercase tracking-wide border-b pb-2">Additional Settings <span className="text-slate-400 font-normal normal-case">(Optional)</span></h2>
             <label className="flex items-center gap-2">

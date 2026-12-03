@@ -59,5 +59,6 @@ export const isEnrollmentActive = (enrollment, now = new Date()) => Boolean(
   enrollment
   && enrollment.paymentStatus === 'paid'
   && !enrollment.isPaused
+  && (!enrollment.emiLockAt || new Date(enrollment.emiLockAt).getTime() > new Date(now).getTime())
   && (!enrollment.validUntil || new Date(enrollment.validUntil).getTime() >= new Date(now).getTime())
 );

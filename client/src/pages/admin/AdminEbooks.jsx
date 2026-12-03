@@ -27,7 +27,7 @@ export default function AdminEbooks() {
     Promise.all([
       api.get('/ebooks/admin/all'),
       api.get('/courses'),
-      api.get('/categories'),
+      api.get('/categories/admin'),
     ]).then(([er, cr, catR]) => {
       setEbooks(er.data);
       setCourses(cr.data?.courses || cr.data || []);

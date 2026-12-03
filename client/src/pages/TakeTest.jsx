@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import api from '../api/client.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
+import BrandLogo from '../components/BrandLogo.jsx';
 import {
   Clock,
   ChevronLeft,
@@ -274,9 +275,9 @@ function TestWatermark() {
     <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 bottom-0 top-14 z-20 flex select-none flex-col justify-around overflow-hidden opacity-[0.09]">
       {[0, 1, 2, 3, 4].map((row) => (
         <div key={row} className={`flex w-[125%] rotate-[-13deg] items-center justify-around gap-16 ${row % 2 ? '-translate-x-[4%]' : '-translate-x-[12%]'}`}>
-          <img src="/logo-dark.png" alt="" className="w-44 shrink-0 object-contain sm:w-52" />
-          <img src="/logo-dark.png" alt="" className="hidden w-52 shrink-0 object-contain md:block" />
-          <img src="/logo-dark.png" alt="" className="hidden w-52 shrink-0 object-contain xl:block" />
+          <BrandLogo alt="" className="w-44 shrink-0 object-contain sm:w-52" />
+          <BrandLogo alt="" className="hidden w-52 shrink-0 object-contain md:block" />
+          <BrandLogo alt="" className="hidden w-52 shrink-0 object-contain xl:block" />
         </div>
       ))}
     </div>

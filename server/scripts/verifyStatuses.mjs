@@ -1,0 +1,268 @@
+import 'dotenv/config';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createRequire } from 'node:module';
+import express from 'express';
+import mongoose from 'mongoose';
+import statusRoutes from '../src/routes/status.routes.js';
+import reelRoutes from '../src/routes/reels.routes.js';
+import { errorHandler } from '../src/middleware/error.js';
+import { protect, signToken } from '../src/middleware/auth.js';
+import User from '../src/models/User.js';
+import Session from '../src/models/Session.js';
+import Status from '../src/models/Status.js';
+import StatusView from '../src/models/StatusView.js';
+import StatusChannel from '../src/models/StatusChannel.js';
+import { cleanupStatuses, statusMediaPath } from '../src/services/status.service.js';
+
+// Every account, database write and upload in this verifier is disposable.
+const database = `status_qa_${crypto.randomBytes(8).toString('hex')}`;
+const storage = await fs.mkdtemp(path.join(os.tmpdir(), 'lms-status-qa-'));
+const previousStorage = process.env.STATUS_STORAGE_DIR; process.env.STATUS_STORAGE_DIR = path.join(storage, 'media');
+const execute = promisify(execFile); let server; let browser; let page; let checks = 0;
+const check = (value, label) => { assert.ok(value, label); checks++; console.log(`✓ ${label}`); };
+try {
+  await mongoose.connect(process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/chemprep_lms', { dbName: database });
+  await Promise.all([User.init(), Session.init(), Status.init(), StatusView.init(), StatusChannel.init()]);
+  const account = async (name, role = 'student') => {
+    const user = await User.create({ name, email: `${crypto.randomUUID()}@example.invalid`, password: crypto.randomBytes(20).toString('hex'), role, phone: '919999999999', isWhatsappVerified: true, isEmailVerified: true, profileType: 'academic', grade: 'Class 12', stream: 'Science', board: 'CBSE', exams: 'NEET', language: 'English', state: 'Punjab', city: 'Ludhiana', category: 'NEET', acquisitionSource: 'youtube', acquisitionSourceSubmittedAt: new Date(), productTours: { newStudentCompletedAt: new Date() } });
+    const token = signToken(user); await Session.create({ userId: user._id, tokenHash: crypto.createHash('sha256').update(token).digest('hex') });
+    return { user, token };
+  };
+  const student = await account('Status Student'); const other = await account('Status Viewer'); const admin = await account('Status Admin', 'admin'); const secondAdmin = await account('Other Admin', 'admin');
+  const app = express(); app.use(express.json()); app.use('/api/statuses', statusRoutes); app.use('/api/reels', reelRoutes);
+  app.get('/api/auth/me', protect, (req, res) => { const user = req.user.toObject(); delete user.password; delete user.plainPassword; res.json(user); });
+  app.get('/api/auth/acquisition-source', protect, (_req, res) => res.json({ completed: true, options: [] }));
+  app.get('/api/auth/product-tours', protect, (_req, res) => res.json({ newStudentCompletedAt: new Date(), featureKeys: ['verified-student-v1'], contextualKeys: [] }));
+  app.get('/api/notifications', (_req, res) => res.json({ list: [], unread: 0 }));
+  app.get('/api/settings/public', (_req, res) => res.json({}));
+  app.get('/api/popups/active', (_req, res) => res.json(null));
+  app.get('/api/pomodoro/sessions/active', (_req, res) => res.json({ session: null }));
+  app.use('/api', (_req, res) => res.json([])); app.use(errorHandler);
+  server = await new Promise(resolve => { const instance = app.listen(0, '127.0.0.1', () => resolve(instance)); });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (url, { auth = student.token, method = 'GET', body, headers = {} } = {}) => {
+    const multipart = body instanceof FormData;
+    const response = await fetch(`${base}${url.startsWith('/api/') ? url : `/api/statuses${url}`}`, { method, headers: { ...(auth ? { Authorization: `Bearer ${auth}` } : {}), ...(!multipart ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body === undefined ? undefined : multipart ? body : JSON.stringify(body) });
+    const data = response.status === 204 ? null : response.headers.get('content-type')?.includes('application/json') ? await response.json() : Buffer.from(await response.arrayBuffer());
+    return { status: response.status, headers: response.headers, data };
+  };
+  let defaultChannel = '';
+  const form = (fields = {}, bytes, mime = 'image/png') => {
+    const data = new FormData(); Object.entries({ type: bytes ? (mime.startsWith('video/') ? 'video' : 'image') : 'text', text: 'A chemistry update', channelId: defaultChannel, requestId: crypto.randomUUID(), ...fields }).forEach(([key, value]) => data.append(key, typeof value === 'object' ? JSON.stringify(value) : value));
+    if (bytes) data.append('media', new Blob([bytes], { type: mime }), 'status-upload'); return data;
+  };
+  check((await call('', { auth: '' })).status === 401, 'Status feed requires an active login');
+  check((await call('/not-an-id/views', { method: 'POST' })).status === 400, 'Malformed IDs return controlled validation errors');
+  check((await call('/channels', { method: 'POST', body: { name: 'Spoofed channel' } })).status === 403, 'Students cannot create official channels');
+  for (const type of ['text', 'image', 'video']) {
+    const blocked = await call('', { method: 'POST', body: form({ type, role: 'admin', owner: String(admin.user._id) }, type === 'text' ? undefined : Buffer.from('blocked upload'), type === 'video' ? 'video/mp4' : 'image/png') });
+    check(blocked.status === 403, `Students cannot publish ${type} statuses or bypass permissions with forged fields`);
+  }
+  const channel = await call('/channels', { auth: admin.token, method: 'POST', body: { name: 'Chemistry Channel' } });
+  check(channel.status === 201, 'Administrators can create named channels');
+  defaultChannel = channel.data._id;
+  check((await call('', { auth: admin.token, method: 'POST', body: form({ channelId: '' }) })).status === 400, 'Administrators must choose a named channel before publishing a status');
+  check((await call(`/channels/${channel.data._id}`, { auth: secondAdmin.token, method: 'PUT', body: { name: 'Hijack' } })).status === 404, 'Administrators cannot edit someone else’s channel');
+  check((await call('', { method: 'POST', body: form({ channelId: channel.data._id }) })).status === 403, 'Channel publishing checks ownership and role');
+  check((await call('', { auth: admin.token, method: 'POST', body: form({ link: 'javascript:alert(1)' }) })).status === 400, 'Unsafe status links are rejected');
+  const requestId = crypto.randomUUID();
+  const text = await call('', { auth: admin.token, method: 'POST', body: form({ requestId, style: { background: '#663399', bold: true, font: 'serif' }, expiresAt: '2099-01-01', owner: String(other.user._id) }) });
+  check(text.status === 201 && text.data.status.style.bold, 'Administrators create customized text statuses');
+  const expiry = new Date(text.data.status.expiresAt) - new Date(text.data.status.createdAt);
+  check(expiry === 86400000 && String(text.data.status.owner._id) === String(admin.user._id), 'Expiry is exactly 24 hours and owner cannot be forged');
+  check((await call('', { auth: admin.token, method: 'POST', body: form({ requestId }) })).data.duplicate && await Status.countDocuments({ owner: admin.user._id, requestId }) === 1, 'Retried uploads are idempotent');
+  const views = await Promise.all(Array.from({ length: 10 }, () => call(`/${text.data.status._id}/views`, { auth: other.token, method: 'POST' })));
+  check(views.every(response => response.status === 200) && await StatusView.countDocuments({ status: text.data.status._id }) === 1, 'Concurrent repeat views create exactly one viewer');
+  await call(`/${text.data.status._id}/views`, { auth: admin.token, method: 'POST' });
+  check(await StatusView.countDocuments({ status: text.data.status._id }) === 1, 'Viewing your own status does not inflate its count');
+  const viewerInfo = await call(`/${text.data.status._id}/views`, { auth: admin.token });
+  check(viewerInfo.data.total === 1 && viewerInfo.data.viewers[0].name === other.user.name && !JSON.stringify(viewerInfo.data).includes('@example.invalid'), 'Owners see accurate viewer names and times without private account fields');
+  check((await call(`/${text.data.status._id}/views`, { auth: other.token })).status === 403, 'Students cannot access the publisher viewer list');
+  check((await call(`/${text.data.status._id}`, { auth: other.token, method: 'DELETE' })).status === 403, 'Students cannot delete a status');
+  check((await call(`/${text.data.status._id}`, { auth: secondAdmin.token, method: 'DELETE' })).status === 404, 'Administrators cannot delete someone else’s status');
+  const legacy = await Status.create({ owner: student.user._id, type: 'text', text: 'Legacy student update', requestId: crypto.randomUUID(), expiresAt: new Date(Date.now() + 86400000) });
+  const legacyFeed = (await call('')).data;
+  check(!legacyFeed.own.length && !legacyFeed.groups.some(group => group.statuses.some(row => String(row._id) === String(legacy._id))), 'Existing student statuses are excluded from the read-only feed');
+  check((await call(`/${legacy._id}/views`, { method: 'POST' })).status === 404 && (await call(`/${legacy._id}/media-access`)).status === 404, 'Existing student statuses cannot be opened through direct API requests');
+  check((await call(`/${legacy._id}`, { method: 'DELETE' })).status === 403 && (await call(`/${legacy._id}/views`)).status === 403, 'Students cannot manage even their previously created statuses');
+  await execute('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x96', '-frames:v', '1', '-threads', '1', path.join(storage, 'image.png')]);
+  await execute('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=64x96:rate=5', '-t', '1', '-threads', '1', path.join(storage, 'animated.gif')]);
+  await execute('ffmpeg', ['-nostdin', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=red:s=64x96:r=15', '-t', '1', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-threads', '1', path.join(storage, 'video.mp4')]);
+  const png = await fs.readFile(path.join(storage, 'image.png')); const gif = await fs.readFile(path.join(storage, 'animated.gif')); const mp4 = await fs.readFile(path.join(storage, 'video.mp4'));
+  check((await call('', { auth: admin.token, method: 'POST', body: form({}, Buffer.from('<svg onload="alert(1)"/>')) })).status === 400, 'Forged image MIME types and executable SVG uploads are rejected');
+  const photo = await call('', { auth: admin.token, method: 'POST', body: form({ link: 'https://example.com/lesson', linkLabel: 'Open lesson' }, png) });
+  check(photo.status === 201 && photo.data.status.media.width === 64 && !JSON.stringify(photo.data).includes('filename'), 'Real photo upload stores validated dimensions and hides storage paths');
+  const animated = await call('', { auth: admin.token, method: 'POST', body: form({ channelId: channel.data._id, text: 'Animated channel update' }, gif, 'image/gif') });
+  check(animated.status === 201 && animated.data.status.media.mimeType === 'image/gif', 'Animated GIF channel statuses are supported');
+  const storedGif = await Status.findById(animated.data.status._id).lean();
+  check((await fs.readFile(statusMediaPath(storedGif.media.filename))).equals(gif), 'GIF animation is preserved without flattening or recompression');
+  const gifTicket = await call(`/${animated.data.status._id}/media-access`);
+  const movie = await call('', { auth: admin.token, method: 'POST', body: form({ channelId: channel.data._id, text: 'Channel video' }, mp4, 'video/mp4') });
+  check(movie.status === 201 && movie.data.status.media.mimeType === 'video/mp4' && movie.data.status.media.duration > 0, 'Videos are validated and encoded as mobile-friendly MP4');
+  const ticket = await call(`/${movie.data.status._id}/media-access`);
+  check(ticket.status === 200 && !ticket.data.url.includes(student.token), 'Media access uses a short-lived scoped ticket rather than the login token');
+  const range = await call(ticket.data.url, { auth: '', headers: { Range: 'bytes=0-31' } });
+  check(range.status === 206 && range.data.length === 32 && range.headers.get('cache-control').includes('no-store'), 'Authenticated native video streaming supports Range and is never cached');
+  check((await call(`/${movie.data.status._id}/media`, { auth: '' })).status === 401, 'Media cannot be fetched without authentication or a valid ticket');
+  check((await call(`/${photo.data.status._id}/media?ticket=${new URL(ticket.data.url, base).searchParams.get('ticket')}`, { auth: '' })).status === 401, 'Media tickets are scoped to a single status');
+  const revokedTicket = await call(`/${movie.data.status._id}/media-access`, { auth: secondAdmin.token });
+  await Session.updateMany({ userId: secondAdmin.user._id }, { $set: { isActive: false } });
+  check((await call(revokedTicket.data.url, { auth: '' })).status === 401, 'Revoking a login session immediately revokes its media tickets');
+  const feed = await call('');
+  const publisherFeed = await call('', { auth: admin.token });
+  check(!feed.data.own.length && publisherFeed.data.own.some(group => group.official && group.statuses.length === 4) && feed.data.groups.some(group => group.name === 'Chemistry Channel' && group.statuses.length === 4), 'Students see named channel updates while administrators can manage updates inside their channels');
+  check(!JSON.stringify(feed.data).includes('filename') && !JSON.stringify(feed.data).includes('password'), 'Feed exposes no media storage paths or account secrets');
+  const seenFeed = await call('', { auth: other.token });
+  check(seenFeed.data.groups.find(group => group.channelId === channel.data._id).statuses.some(row => row._id === text.data.status._id && row.viewed), 'Feed marks only the statuses this user has viewed');
+  await call(`/channels/${channel.data._id}`, { auth: admin.token, method: 'PUT', body: { name: 'Chemistry Channel', isActive: false } });
+  check(!(await call('')).data.groups.some(group => group.official) && (await call(ticket.data.url, { auth: '' })).status === 404, 'Hidden channels disappear from the feed and media access immediately');
+  await call(`/channels/${channel.data._id}`, { auth: admin.token, method: 'PUT', body: { name: 'Chemistry Channel', isActive: true } });
+  const storedPhoto = await Status.findById(photo.data.status._id).lean();
+  check((await call(`/${photo.data.status._id}`, { auth: admin.token, method: 'DELETE' })).status === 204, 'Administrators can delete their own status');
+  check(!await fs.stat(statusMediaPath(storedPhoto.media.filename)).catch(() => null) && (await call(`/${photo.data.status._id}/media-access`)).status === 404, 'Deleted media is removed and cannot be requested again');
+  await Status.collection.updateOne({ _id: new mongoose.Types.ObjectId(animated.data.status._id) }, { $set: { expiresAt: new Date(Date.now() - 1000) } });
+  check(!(await call('')).data.groups.some(group => group.statuses.some(row => row._id === animated.data.status._id)), 'Expired statuses are excluded even before cleanup runs');
+  check((await call(`/${animated.data.status._id}/views`, { method: 'POST' })).status === 404 && (await call(`/${animated.data.status._id}/media-access`)).status === 404, 'Expired statuses cannot receive views or new media tickets');
+  check((await call(gifTicket.data.url, { auth: '' })).status === 404, 'An issued media ticket cannot bypass status expiration');
+  const expiredFile = (await Status.findById(animated.data.status._id).lean()).media.filename;
+  const orphan = `${crypto.randomUUID()}.png`; await fs.writeFile(statusMediaPath(orphan), png);
+  const old = new Date(Date.now() - 7200000); await fs.utimes(statusMediaPath(orphan), old, old);
+  const activeFile = (await Status.findById(movie.data.status._id).lean()).media.filename; await fs.utimes(statusMediaPath(activeFile), old, old);
+  await cleanupStatuses();
+  check(!await Status.exists({ _id: animated.data.status._id }) && !await fs.stat(statusMediaPath(expiredFile)).catch(() => null), 'Cleanup removes expired database entries and their files safely');
+  check(!await fs.stat(statusMediaPath(orphan)).catch(() => null) && await fs.stat(statusMediaPath(activeFile)), 'Crash recovery removes stale orphan files while preserving referenced active media');
+  assert.throws(() => statusMediaPath('../outside')); check(true, 'Stored media references cannot traverse directories');
+  check((await fs.readdir(path.join(storage, 'media', 'staging'))).length === 0, 'Invalid, successful and duplicate uploads leave no staging files');
+  const publishers = await User.insertMany(Array.from({ length: 25 }, (_, index) => ({ name: `Pagination ${index}`, email: `${crypto.randomUUID()}@example.invalid`, password: 'disposable', role: 'admin' })));
+  const pageStatuses = await Status.insertMany(publishers.map(owner => ({ owner: owner._id, type: 'text', text: 'Pagination update', requestId: crypto.randomUUID(), expiresAt: new Date(Date.now() + 86400000) })));
+  const firstPage = (await call('')).data; const secondPage = (await call('?page=2')).data;
+  check(firstPage.groups.length === 24 && firstPage.hasMore && !secondPage.hasMore && new Set([...firstPage.groups, ...secondPage.groups].map(group => group.id)).size === firstPage.total, 'Feed pagination does not truncate or duplicate publisher stories');
+  await StatusView.insertMany(publishers.map(viewer => ({ viewer: viewer._id, status: text.data.status._id, expiresAt: new Date(Date.now() + 86400000) })));
+  const viewerPage = (await call(`/${text.data.status._id}/views`, { auth: admin.token })).data; const viewerPageTwo = (await call(`/${text.data.status._id}/views?page=2`, { auth: admin.token })).data;
+  check(viewerPage.total === 26 && viewerPage.viewers.length === 26 && !viewerPage.hasMore && viewerPageTwo.viewers.length === 0, 'Viewer lists return a correct total and bounded pages');
+  await Status.deleteMany({ _id: { $in: pageStatuses.map(row => row._id) } }); await StatusView.deleteMany({ viewer: { $in: publishers.map(row => row._id) } }); await User.deleteMany({ _id: { $in: publishers.map(row => row._id) } });
+
+  if (process.env.STATUS_PLAYWRIGHT_MODULE && process.env.STATUS_FRONTEND_URL) {
+    const require = createRequire(import.meta.url); const { chromium } = require(process.env.STATUS_PLAYWRIGHT_MODULE);
+    browser = await chromium.launch({ headless: true, executablePath: process.env.STATUS_CHROMIUM_PATH, args: ['--no-sandbox'] });
+    const frontend = process.env.STATUS_FRONTEND_URL; const errors = [];
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
+    await context.addInitScript(({ token, user }) => { if (!localStorage.getItem('token')) { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); } localStorage.setItem('theme', 'light'); }, { token: admin.token, user: { ...admin.user.toObject(), password: undefined } });
+    await context.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== frontend) return route.abort();
+      if (url.pathname.startsWith('/api/')) { const response = await route.fetch({ url: `${base}${url.pathname}${url.search}` }); return route.fulfill({ response }); }
+      if (url.pathname.startsWith('/socket.io/')) return route.fulfill({ status: 400, body: '' });
+      return route.continue();
+    });
+    page = await context.newPage(); page.setDefaultTimeout(15000); page.on('pageerror', error => errors.push(error.message));
+    await page.goto(`${frontend}/admin/marketing/status`);
+    await page.getByRole('heading', { name: 'Your channels', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'New channel', exact: true }).click();
+    await page.getByLabel('Channel name', { exact: true }).fill('Browser Channel');
+    await page.getByRole('button', { name: 'Save channel', exact: true }).click();
+    const channelCard = page.locator('.status-channel-grid article').filter({ hasText: 'Browser Channel' }); await channelCard.waitFor();
+    await channelCard.getByRole('button', { name: 'Add update' }).click();
+    await page.getByLabel('Your status', { exact: true }).fill('Browser announcement');
+    await page.getByRole('button', { name: 'Bold text', exact: true }).click();
+    await page.getByLabel('Background color', { exact: true }).fill('#884422');
+    await page.getByLabel('Link (optional)', { exact: true }).fill('https://example.com/course');
+    await page.getByLabel('Link button text', { exact: true }).fill('View course');
+    await page.getByRole('button', { name: 'Publish status', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Create status', exact: true }).waitFor({ state: 'detached' });
+    check(await Status.exists({ text: 'Browser announcement', 'style.bold': true }), 'Admin browser creates a named channel and styled linked text status through real APIs');
+    await page.getByRole('button', { name: 'Add status', exact: true }).click();
+    await page.getByRole('button', { name: 'Photo / GIF', exact: true }).click();
+    await page.getByLabel('Status image or GIF').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+    await page.getByAltText('Status upload preview').waitFor();
+    await page.getByRole('button', { name: 'Publish status', exact: true }).click();
+    await page.getByRole('dialog', { name: 'Create status', exact: true }).waitFor({ state: 'detached' });
+    check(await Status.countDocuments({ owner: admin.user._id, type: 'image', deletedAt: null }) === 1, 'Browser uploads a real photo status successfully');
+    for (const [tab, field, filename, mimeType, buffer, caption] of [
+      ['Photo / GIF', 'Status image or GIF', 'animated.gif', 'image/gif', gif, 'Browser GIF'],
+      ['Video', 'Status video', 'clip.mp4', 'video/mp4', mp4, 'Browser video'],
+    ]) {
+      await channelCard.getByRole('button', { name: 'Add update' }).click();
+      await page.getByRole('button', { name: tab, exact: true }).click();
+      await page.getByLabel(field, { exact: true }).setInputFiles({ name: filename, mimeType, buffer });
+      if (mimeType.startsWith('video/')) await page.waitForFunction(() => document.querySelector('.status-upload-preview video')?.readyState >= 1);
+      else await page.getByAltText('Status upload preview').waitFor();
+      await page.getByLabel('Caption (optional)', { exact: true }).fill(caption);
+      await page.getByRole('button', { name: 'Publish status', exact: true }).click();
+      await page.getByRole('dialog', { name: 'Create status', exact: true }).waitFor({ state: 'detached' });
+      check(await Status.exists({ text: caption }), `Browser publishes ${mimeType} with a caption through real uploads`);
+    }
+    await page.evaluate(({ token, user }) => { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); }, { token: other.token, user: { ...other.user.toObject(), password: undefined } });
+    await page.goto(`${frontend}/student/status`);
+    await page.getByRole('region', { name: 'Recent Updates', exact: true }).waitFor();
+    check(await page.getByRole('button', { name: 'Add status', exact: true }).count() === 0 && await page.getByText('My status', { exact: true }).count() === 0 && await page.locator('.status-own-row').count() === 0, 'Student Status page has no publishing controls or personal status row');
+    await page.getByRole('button', { name: "View Browser Channel's 3 status updates", exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: "Browser Channel's status", exact: true }); await dialog.waitFor();
+    await page.getByRole('button', { name: 'Pause status', exact: true }).click();
+    const style = await page.locator('.status-story-stage').evaluate(node => ({ background: getComputedStyle(node).backgroundColor, weight: getComputedStyle(node).fontWeight }));
+    check(style.background === 'rgb(136, 68, 34)' && Number(style.weight) === 800 && await page.getByRole('link', { name: 'View course', exact: true }).isVisible(), 'Full-screen viewer renders text styles and link buttons');
+    check(await page.getByRole('button', { name: 'Delete status', exact: true }).count() === 0 && await page.locator('.status-story-actions button').count() === 0, 'Student story viewer has no delete or publisher management controls');
+    await page.waitForFunction(() => document.querySelector('.status-story-actions')?.textContent.includes('1 views'));
+    await page.screenshot({ path: '/tmp/lms-status-viewer-mobile.png' });
+    await page.getByRole('button', { name: 'Next status', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.status-story-media')?.tagName === 'IMG' && document.querySelector('.status-story-media')?.complete);
+    check(await page.locator('.status-story-caption').textContent() === 'Browser GIF', 'Viewer navigates to and renders an animated GIF with its caption');
+    await page.getByRole('button', { name: 'Previous status', exact: true }).click();
+    check(await page.getByRole('link', { name: 'View course', exact: true }).isVisible(), 'Previous control returns to the preceding status');
+    await page.getByRole('button', { name: 'Next status', exact: true }).click();
+    await page.getByRole('button', { name: 'Next status', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('.status-story-media')?.tagName === 'VIDEO' && document.querySelector('.status-story-media')?.readyState >= 2);
+    check(await page.locator('.status-story-caption').textContent() === 'Browser video', 'Real video media loads in the mobile story viewer');
+    await page.getByRole('button', { name: 'Unmute video', exact: true }).click();
+    await page.getByRole('button', { name: 'Resume status', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    check(true, 'Video playback progresses automatically to the next publisher when it ends');
+    await page.getByRole('button', { name: 'Close status viewer', exact: true }).click();
+    await page.getByRole('region', { name: 'Viewed Updates', exact: true }).waitFor();
+    check(true, 'Watching a status records a real view and moves the channel into Viewed Updates');
+    for (const width of [320, 390, 844, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `Status feed fits ${width}px without overflow`);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: '/tmp/lms-status-feed-mobile.png', fullPage: true });
+    await page.evaluate(() => document.documentElement.classList.add('dark'));
+    await page.screenshot({ path: '/tmp/lms-status-feed-dark.png', fullPage: true });
+    await page.goto(`${frontend}/student/dashboard`);
+    await page.getByRole('region', { name: 'Status updates', exact: true }).waitFor();
+    await page.getByRole('button', { name: "View Browser Channel's 3 status updates", exact: true }).waitFor();
+    check(true, 'Named channel statuses are integrated into the existing student dashboard');
+    check(await page.getByRole('button', { name: 'Add status', exact: true }).count() === 0 && await page.getByText('My status', { exact: true }).count() === 0, 'Student dashboard shows updates without upload or publish controls');
+    await page.evaluate(({ token, user }) => { localStorage.setItem('token', token); localStorage.setItem('user', JSON.stringify(user)); }, { token: admin.token, user: { ...admin.user.toObject(), password: undefined } });
+    await page.goto(`${frontend}/admin/marketing/status`);
+    await page.getByRole('button', { name: "View Browser Channel's 3 status updates", exact: true }).click();
+    await page.getByRole('button', { name: 'Pause status', exact: true }).click();
+    await page.getByRole('button', { name: /1 views/ }).click();
+    await page.getByRole('heading', { name: 'Viewed by 1', exact: true }).waitFor();
+    check(await page.getByRole('complementary', { name: 'Status viewers' }).getByText(other.user.name, { exact: true }).isVisible(), 'Owner browser shows the real viewer list and count');
+    await page.getByRole('button', { name: 'Close viewer list', exact: true }).click();
+    await page.getByRole('button', { name: 'Delete status', exact: true }).click();
+    await page.getByRole('alertdialog', { name: 'Delete this status' }).getByRole('button', { name: 'Delete status', exact: true }).click();
+    await page.getByRole('link', { name: 'View course', exact: true }).waitFor({ state: 'detached' });
+    check((await Status.findOne({ text: 'Browser announcement' }).lean()).deletedAt, 'Owner browser can delete the published status');
+    await page.getByRole('button', { name: 'Close status viewer', exact: true }).click();
+    check(errors.length === 0, `No browser runtime errors: ${errors.join(', ')}`);
+    await context.close();
+  }
+  console.log(`Status verification passed: ${checks} checks.`);
+} catch (error) {
+  if (page) { console.error('Browser URL:', page.url()); await page.screenshot({ path: '/tmp/lms-status-browser-failure.png' }).catch(() => {}); }
+  throw error;
+} finally {
+  await browser?.close();
+  if (server) { server.closeAllConnections?.(); await new Promise(resolve => server.close(resolve)); }
+  if (mongoose.connection.readyState) await mongoose.connection.dropDatabase(); await mongoose.disconnect();
+  await fs.rm(storage, { recursive: true, force: true });
+  if (previousStorage === undefined) delete process.env.STATUS_STORAGE_DIR; else process.env.STATUS_STORAGE_DIR = previousStorage;
+}

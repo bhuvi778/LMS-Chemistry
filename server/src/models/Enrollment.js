@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 
 const enrollmentSchema = new mongoose.Schema(
   {
@@ -14,6 +15,11 @@ const enrollmentSchema = new mongoose.Schema(
     razorpaySubscriptionId: { type: String, default: '', index: true },
     progress: { type: Number, default: 0 },
     validUntil: { type: Date, default: null },
+    emiAgreement: { type: mongoose.Schema.Types.ObjectId, ref: 'CourseEmiAgreement', default: null },
+    emiLockAt: { type: Date, default: null },
+    emiPaidCount: { type: Number, default: 0 },
+    courseValidUntil: { type: Date, default: null },
+    bundledFromEnrollment: { type: mongoose.Schema.Types.ObjectId, ref: 'Enrollment', default: null },
     completedLessons: [{ type: mongoose.Schema.Types.ObjectId }],
     readAnnouncements: [{ type: mongoose.Schema.Types.ObjectId }],
     isPaused: { type: Boolean, default: false },
@@ -34,6 +40,7 @@ const enrollmentSchema = new mongoose.Schema(
 enrollmentSchema.index({ student: 1, course: 1 }, { unique: true });
 
 enrollmentSchema.pre('save', function (next) {
+  if (this.emiAgreement && this.emiLockAt && (!this.validUntil || this.validUntil > this.emiLockAt)) this.validUntil = this.emiLockAt;
   this.$locals.wasNewEnrollment = this.isNew;
   this.$locals.shouldSendEnrollmentWelcome = this.isNew
     || (this.isModified('paymentStatus') && this.paymentStatus === 'paid');
@@ -41,6 +48,10 @@ enrollmentSchema.pre('save', function (next) {
 });
 
 enrollmentSchema.post('save', async function (doc) {
+  const canRefreshBundle = (existing) => !doc.emiAgreement || !isEnrollmentActive(existing) || String(existing.bundledFromEnrollment) === String(doc._id);
+  const adoptEmiBundle = (existing) => {
+    if (doc.emiAgreement) Object.assign(existing, { bundledFromEnrollment: doc._id, emiAgreement: doc.emiAgreement, emiLockAt: doc.emiLockAt, emiPaidCount: doc.emiPaidCount, courseValidUntil: doc.courseValidUntil });
+  };
   if (doc.paymentStatus === 'paid') {
     try {
       if (doc.$locals.shouldSendEnrollmentWelcome) {
@@ -78,6 +89,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Enrollment.create({
                 student: doc.student,
                 course: childCourseId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 planType: doc.planType,
                 pricePaid: 0,
                 paymentId: doc.paymentId + '_COMBO',
@@ -87,7 +100,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Course.findByIdAndUpdate(childCourseId, {
                 $inc: { studentsEnrolled: 1 },
               });
-            } else if (existing.paymentStatus !== 'paid' || existing.planType !== doc.planType) {
+            } else if (canRefreshBundle(existing) && (existing.paymentStatus !== 'paid' || existing.planType !== doc.planType || (doc.emiAgreement && !isEnrollmentActive(existing)))) {
+              adoptEmiBundle(existing);
               existing.paymentStatus = 'paid';
               existing.planType = doc.planType;
               existing.validUntil = doc.validUntil;
@@ -105,6 +119,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Enrollment.create({
                 student: doc.student,
                 course: vodCourseId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 planType: 'batch',
                 pricePaid: 0,
                 paymentId: `${doc.paymentId}_COMBO_VOD`,
@@ -115,7 +131,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Course.findByIdAndUpdate(vodCourseId, {
                 $inc: { studentsEnrolled: 1 },
               });
-            } else if (existing.paymentStatus !== 'paid') {
+            } else if (canRefreshBundle(existing) && (existing.paymentStatus !== 'paid' || (doc.emiAgreement && !isEnrollmentActive(existing)))) {
+              adoptEmiBundle(existing);
               existing.paymentStatus = 'paid';
               existing.planType = 'batch';
               existing.accessMode = 'one_time';
@@ -135,12 +152,15 @@ enrollmentSchema.post('save', async function (doc) {
               await TestSeriesEnrollment.create({
                 student: doc.student,
                 testSeries: tsId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 pricePaid: 0,
                 paymentId: doc.paymentId + '_COMBO',
                 paymentStatus: 'paid',
                 validUntil: doc.validUntil,
               });
-            } else if (existingTS.paymentStatus !== 'paid') {
+            } else if (canRefreshBundle(existingTS) && (existingTS.paymentStatus !== 'paid' || (doc.emiAgreement && !isEnrollmentActive(existingTS)))) {
+              adoptEmiBundle(existingTS);
               existingTS.paymentStatus = 'paid';
               existingTS.validUntil = doc.validUntil;
               await existingTS.save();
@@ -162,6 +182,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Enrollment.create({
                 student: doc.student,
                 course: childCourseId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 planType: 'infinity',
                 pricePaid: 0,
                 paymentId: doc.paymentId + '_INFINITY',
@@ -171,7 +193,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Course.findByIdAndUpdate(childCourseId, {
                 $inc: { studentsEnrolled: 1 },
               });
-            } else if (existing.paymentStatus !== 'paid' || existing.planType !== 'infinity') {
+            } else if (canRefreshBundle(existing) && (existing.paymentStatus !== 'paid' || existing.planType !== 'infinity' || (doc.emiAgreement && !isEnrollmentActive(existing)))) {
+              adoptEmiBundle(existing);
               existing.paymentStatus = 'paid';
               existing.planType = 'infinity';
               existing.validUntil = doc.validUntil;
@@ -190,6 +213,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Enrollment.create({
                 student: doc.student,
                 course: powerCourseId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 planType: 'infinity',
                 pricePaid: 0,
                 paymentId: doc.paymentId + '_INFINITY_POWER',
@@ -199,7 +224,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Course.findByIdAndUpdate(powerCourseId, {
                 $inc: { studentsEnrolled: 1 },
               });
-            } else if (existing.paymentStatus !== 'paid' || existing.planType !== 'infinity') {
+            } else if (canRefreshBundle(existing) && (existing.paymentStatus !== 'paid' || existing.planType !== 'infinity' || (doc.emiAgreement && !isEnrollmentActive(existing)))) {
+              adoptEmiBundle(existing);
               existing.paymentStatus = 'paid';
               existing.planType = 'infinity';
               existing.validUntil = doc.validUntil;
@@ -217,6 +243,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Enrollment.create({
                 student: doc.student,
                 course: vodCourseId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 planType: 'batch',
                 pricePaid: 0,
                 paymentId: `${doc.paymentId}_INFINITY_VOD`,
@@ -227,7 +255,8 @@ enrollmentSchema.post('save', async function (doc) {
               await Course.findByIdAndUpdate(vodCourseId, {
                 $inc: { studentsEnrolled: 1 },
               });
-            } else if (existing.paymentStatus !== 'paid') {
+            } else if (canRefreshBundle(existing) && (existing.paymentStatus !== 'paid' || (doc.emiAgreement && !isEnrollmentActive(existing)))) {
+              adoptEmiBundle(existing);
               existing.paymentStatus = 'paid';
               existing.planType = 'batch';
               existing.accessMode = 'one_time';
@@ -247,12 +276,15 @@ enrollmentSchema.post('save', async function (doc) {
               await TestSeriesEnrollment.create({
                 student: doc.student,
                 testSeries: tsId,
+                bundledFromEnrollment: doc._id,
+                emiAgreement: doc.emiAgreement || null, emiLockAt: doc.emiLockAt || null, emiPaidCount: doc.emiPaidCount || 0, courseValidUntil: doc.courseValidUntil || null,
                 pricePaid: 0,
                 paymentId: doc.paymentId + '_INFINITY',
                 paymentStatus: 'paid',
                 validUntil: doc.validUntil,
               });
-            } else if (existingTS.paymentStatus !== 'paid') {
+            } else if (canRefreshBundle(existingTS) && (existingTS.paymentStatus !== 'paid' || (doc.emiAgreement && !isEnrollmentActive(existingTS)))) {
+              adoptEmiBundle(existingTS);
               existingTS.paymentStatus = 'paid';
               existingTS.validUntil = doc.validUntil;
               await existingTS.save();

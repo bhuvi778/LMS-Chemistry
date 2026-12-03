@@ -47,7 +47,7 @@ export const getLiveClass = asyncHandler(async (req, res) => {
         });
       }
       if (courseIds.length > 0) {
-        const enrolled = await Enrollment.exists({ student: req.user._id, course: { $in: courseIds } });
+        const enrolled = await Enrollment.exists({ student: req.user._id, course: { $in: courseIds }, paymentStatus: 'paid', isPaused: { $ne: true }, $or: [{ validUntil: null }, { validUntil: { $gt: new Date() } }] });
         if (!enrolled) { res.status(403); throw new Error('You are not enrolled in this course'); }
       }
     }

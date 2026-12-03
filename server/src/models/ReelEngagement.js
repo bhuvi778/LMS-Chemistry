@@ -1,0 +1,25 @@
+import mongoose from 'mongoose';
+
+const reference = (ref) => ({ type: mongoose.Schema.Types.ObjectId, ref, required: true });
+const like = new mongoose.Schema({ reel: reference('Reel'), user: reference('User') }, { timestamps: true });
+like.index({ reel: 1, user: 1 }, { unique: true });
+export const ReelLike = mongoose.model('ReelLike', like);
+const view = new mongoose.Schema({ reel: reference('Reel'), user: reference('User'), viewedAt: { type: Date, default: Date.now } });
+view.index({ reel: 1, user: 1 }, { unique: true });
+export const ReelView = mongoose.model('ReelView', view);
+const follow = new mongoose.Schema({ follower: reference('User'), creator: reference('User') }, { timestamps: true });
+follow.index({ follower: 1, creator: 1 }, { unique: true });
+follow.index({ creator: 1 });
+export const ReelFollow = mongoose.model('ReelFollow', follow);
+const channelFollow = new mongoose.Schema({ follower: reference('User'), channel: reference('ReelChannel') }, { timestamps: true });
+channelFollow.index({ follower: 1, channel: 1 }, { unique: true });
+channelFollow.index({ channel: 1 });
+export const ReelChannelFollow = mongoose.model('ReelChannelFollow', channelFollow);
+const comment = new mongoose.Schema({ reel: reference('Reel'), author: reference('User'), parent: { type: mongoose.Schema.Types.ObjectId, ref: 'ReelComment', default: null }, text: { type: String, required: true, maxlength: 2000 }, editedAt: { type: Date, default: null }, deletedAt: { type: Date, default: null } }, { timestamps: true });
+comment.index({ reel: 1, parent: 1, createdAt: -1, _id: -1 });
+comment.index({ reel: 1, deletedAt: 1 });
+export const ReelComment = mongoose.model('ReelComment', comment);
+const report = new mongoose.Schema({ reel: reference('Reel'), reporter: reference('User'), reason: { type: String, enum: ['inappropriate', 'spam', 'harassment', 'copyright', 'other'], required: true }, details: { type: String, maxlength: 1000, default: '' }, state: { type: String, enum: ['open', 'resolved', 'dismissed'], default: 'open' }, resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null } }, { timestamps: true });
+report.index({ reel: 1, reporter: 1 }, { unique: true });
+report.index({ state: 1, createdAt: -1 });
+export const ReelReport = mongoose.model('ReelReport', report);

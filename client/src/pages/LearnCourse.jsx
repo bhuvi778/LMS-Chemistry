@@ -33,6 +33,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import SecureAceVideo from '../components/SecureAceVideo.jsx';
+import MistakeBookCourseLink from '../components/MistakeBookCourseLink.jsx';
 
 const testSessionKey = (testId, userId) => `aceTestSession:${userId || 'guest'}:${testId}`;
 
@@ -2011,8 +2012,8 @@ export default function LearnCourse() {
       })
       .catch((e) => {
         if (e.response?.status === 403) {
-          toast.error('You are not enrolled in this course.');
-          nav('/student/dashboard');
+          toast.error(e.response?.data?.message || 'Course access is unavailable.');
+          nav(e.response?.data?.code === 'EMI_ACCESS_LOCKED' ? '/student/my-subscription' : '/student/dashboard');
         } else {
           toast.error('Failed to load course content.');
           nav('/student/dashboard');
@@ -2191,6 +2192,7 @@ export default function LearnCourse() {
 
       {/* Tab Content */}
       <div className="container-x py-8">
+        <MistakeBookCourseLink course={course} planType={planType} />
         {course.telegramJoinLink && (
           <div className="mb-6 p-4 sm:p-5 bg-gradient-to-r from-sky-50 to-indigo-50 border border-sky-100 rounded-3xl flex flex-col sm:flex-row items-center justify-between gap-4 shadow-sm">
             <div className="flex items-center gap-3.5 text-center sm:text-left flex-col sm:flex-row">

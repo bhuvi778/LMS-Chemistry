@@ -10,6 +10,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@huggingface/transformers": "3.8.1",
     "@react-three/drei": "^9.122.0",
     "@react-three/fiber": "^8.18.0",
     "agora-rtc-sdk-ng": "^4.24.4",
@@ -19,11 +20,13 @@
     "katex": "^0.18.1",
     "lucide-react": "^0.414.0",
     "mathlive": "^0.110.0",
+    "onnxruntime-web": "1.22.0-dev.20250409-89f8206ba4",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-hot-toast": "^2.4.1",
     "react-router-dom": "^6.25.1",
     "socket.io-client": "^4.8.3",
+    "suneditor": "2.47.8",
     "suneditor-react": "^3.6.1",
     "three": "^0.184.0"
   },

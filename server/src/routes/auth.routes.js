@@ -12,16 +12,17 @@ import {
   getProductTours, completeProductTour,
 } from '../controllers/auth.controller.js';
 import { protect, protectTemp } from '../middleware/auth.js';
+import { requireTurnstile } from '../middleware/turnstile.js';
 
 const router = Router();
 
 // Public
-router.post('/register', register);
-router.post('/login', login);
-router.post('/google', googleAuth);
-router.post('/forgot-password', forgotPassword);
+router.post('/register', requireTurnstile('register'), register);
+router.post('/login', requireTurnstile('login'), login);
+router.post('/google', requireTurnstile('login', 'register'), googleAuth);
+router.post('/forgot-password', requireTurnstile('forgot_password'), forgotPassword);
 router.post('/reset-password', resetPassword);
-router.post('/login-otp-request', sendLoginOtp);
+router.post('/login-otp-request', requireTurnstile('login'), sendLoginOtp);
 
 // OTP-protected (uses tempToken from login response)
 router.post('/verify-otp', protectTemp, verifyOtp);

@@ -28,7 +28,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
 import { getCheckoutPricing } from '../../utils/pricing.js';
 
 const ACTIVE_SUBSCRIPTION_STATUSES = new Set(['authenticated', 'active', 'pending', 'halted', 'paused']);
@@ -312,6 +312,7 @@ export default function VodBatchDetail() {
         },
       });
       checkout.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(response.error?.description || 'Subscription mandate failed');
         setBusy(false);
       });

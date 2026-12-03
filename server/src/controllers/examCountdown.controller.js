@@ -1,70 +1,13 @@
 import asyncHandler from 'express-async-handler';
 import ExamCountdown from '../models/ExamCountdown.js';
-import Enrollment from '../models/Enrollment.js';
-
-const isPowerBatchCourse = (course = {}) => {
-  if (!course) return false;
-  if (course.isPowerCourse === true) return true;
-
-  const hasPowerType = !!(course.powerCourseType && typeof course.powerCourseType === 'string');
-  const dailyPlanCount = Array.isArray(course.dailyPlan) ? course.dailyPlan.length : 0;
-  const hasDailyPlan = dailyPlanCount > 0;
-  const powerDuration = Number(course.powerCourseDuration);
-  const hasPowerDuration = Number.isFinite(powerDuration) && powerDuration > 0;
-  const legacyPowerPlanShape =
-    course?.plans &&
-    course.plans?.pro?.enabled === false &&
-    course.plans?.infinity?.enabled === false;
-
-  return (hasPowerType && hasDailyPlan && hasPowerDuration) || (legacyPowerPlanShape && (hasPowerDuration || hasDailyPlan));
-};
-
-const isStandardCourse = (course = {}) => (
-  Boolean(course) && course.isVodCourse !== true && !isPowerBatchCourse(course)
-);
+import { subscriptionCategoryContext } from '../services/subscriptionCategory.service.js';
 
 export const getActiveCountdowns = asyncHandler(async (req, res) => {
-  if (req.user.role === 'admin') {
-    const list = await ExamCountdown.find({ isActive: true }).sort({ examDate: 1 });
-    return res.json(list);
-  }
-
-  const enrollments = await Enrollment.find({
-    student: req.user._id,
-    paymentStatus: 'paid',
-    planType: { $in: ['batch', 'pro', 'infinity'] }
-  }).populate('course', 'category categories isPowerCourse isVodCourse plans powerCourseType powerCourseDuration dailyPlan');
-
-  if (enrollments.length === 0) {
-    return res.json([]);
-  }
-
-  const validEnrollments = enrollments.filter((enrollment) => isStandardCourse(enrollment.course));
-  if (validEnrollments.length === 0) {
-    return res.json([]);
-  }
-
-  let categories = [];
-  validEnrollments.forEach(e => {
-    if (e.course) {
-      if (e.course.category) categories.push(e.course.category);
-      if (e.course.categories && Array.isArray(e.course.categories)) {
-        e.course.categories.forEach(cat => categories.push(cat));
-      }
-    }
-  });
-  categories = [...new Set(categories)];
-
-  if (categories.length === 0) {
-    return res.json([]);
-  }
-
-  const list = await ExamCountdown.find({
-    isActive: true,
-    category: { $in: categories }
-  }).sort({ examDate: 1 });
-
-  res.json(list);
+  res.set('Cache-Control', 'private, no-store');
+  if (req.user.role === 'admin') return res.json(await ExamCountdown.find({ isActive: true }).sort({ examDate: 1 }));
+  const { category } = await subscriptionCategoryContext(req.user);
+  if (!category) return res.json([]);
+  res.json(await ExamCountdown.find({ isActive: true, category: category.name }).sort({ examDate: 1 }));
 });
 
 // Get all countdowns (admin)

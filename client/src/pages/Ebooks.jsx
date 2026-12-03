@@ -28,6 +28,7 @@ export default function Ebooks() {
     // Load study materials
     api.get('/ebooks')
       .then((r) => setMaterials(r.data || []))
+      .catch(() => toast.error('Unable to load the library. Please try again.'))
       .finally(() => setLoading(false));
 
     api.get('/categories')
@@ -156,7 +157,7 @@ export default function Ebooks() {
             <span className="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-3 py-1 rounded-full text-xs font-bold tracking-wider uppercase">
               Study Hub
             </span>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Chemistry Library</h1>
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">Ace Library</h1>
             <p className="text-slate-300 text-sm max-w-lg">
               Explore professional Chemistry study resources, textbooks, hand-written notes, exam revision papers, and magazines.
             </p>
@@ -176,18 +177,21 @@ export default function Ebooks() {
           return (
             <button
               key={tab.key}
+              type="button"
+              aria-label={tab.label}
+              aria-pressed={libraryTab === tab.key}
               onClick={() => {
                 setLibraryTab(tab.key);
                 setSearch('');
               }}
-              className={`flex-1 flex items-center justify-center gap-2 py-2.5 text-xs font-bold rounded-xl transition duration-200 cursor-pointer ${
+              className={`flex-1 min-w-0 flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 py-2.5 text-xs font-bold rounded-xl transition duration-200 cursor-pointer ${
                 libraryTab === tab.key
                   ? 'bg-white text-indigo-600 shadow-md font-black'
                   : 'text-slate-500 hover:text-slate-700'
               }`}
             >
-              <TabIcon size={14} />
-              <span className="hidden sm:inline">{tab.label}</span>
+              <TabIcon size={14} aria-hidden="true" />
+              <span className="text-[9px] sm:text-xs">{tab.label}</span>
               {tab.key === 'downloads' && localDownloads.length > 0 && (
                 <span className="bg-indigo-500 text-white text-[9px] font-black px-1.5 py-0.5 rounded-full">
                   {localDownloads.length}

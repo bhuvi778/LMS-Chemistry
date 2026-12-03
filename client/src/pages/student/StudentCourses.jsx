@@ -1,16 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../../api/client.js';
+import MistakeBookCourseLink from '../../components/MistakeBookCourseLink.jsx';
 import { useAuth } from '../../context/AuthContext.jsx';
 import { BookOpen, Clock, Download, ArrowRight, Globe, X, Loader2, Pause, Play, AlertTriangle, Youtube } from 'lucide-react';
 import toast from 'react-hot-toast';
 import LogoLoader from '../../components/LogoLoader.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
 import { getCheckoutPricing } from '../../utils/pricing.js';
 
 export default function StudentCourses() {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('enrolled');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') === 'all' ? 'all' : 'enrolled';
+  const setActiveTab = (tab) => setSearchParams((current) => {
+    const next = new URLSearchParams(current);
+    if (tab === 'all') next.set('tab', 'all');
+    else next.delete('tab');
+    return next;
+  }, { replace: true });
   const [courseFilter, setCourseFilter] = useState('all');
   const [enrollments, setEnrollments] = useState([]);
   const [allCourses, setAllCourses] = useState([]);
@@ -135,6 +143,7 @@ export default function StudentCourses() {
       
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`);
         setExtendingBusy(false);
       });
@@ -330,6 +339,7 @@ export default function StudentCourses() {
                     )}
                   </div>
                   <div className="p-5 space-y-3">
+                    {!e.isPaused && (!e.validUntil || new Date(e.validUntil) > new Date()) && <MistakeBookCourseLink course={e.course} planType={e.planType} />}
                     <h3 className="font-display font-extrabold text-slate-800 text-base leading-snug group-hover:text-brand-700 transition">
                       {e.course?.title}
                     </h3>

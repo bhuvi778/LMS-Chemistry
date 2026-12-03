@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { AlertCircle, Plus, Minus, CheckCircle2, XCircle, ArrowRight, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import api from '../../api/client.js';
+import { Link } from 'react-router-dom';
 
 export default function MyMistakes() {
   const [mistakes, setMistakes] = useState([]);
@@ -80,6 +81,7 @@ export default function MyMistakes() {
 
   return (
     <div className="space-y-6">
+      <Link to="/student/mistake-book" className="flex items-center justify-between gap-3 rounded-2xl border border-indigo-200 bg-indigo-50 p-4 text-sm font-bold text-indigo-800">Ace2Rewise Mistake Book · Add photo and voice mistakes <ArrowRight size={18} /></Link>
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h1 className="font-display text-2xl font-extrabold text-slate-800">My Mistakes (Wrong Questions)</h1>

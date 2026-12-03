@@ -907,7 +907,7 @@ export default function AdminTestForm() {
   const [showPreview, setShowPreview] = useState(false);
 
   useEffect(() => {
-    api.get('/categories').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
+    api.get('/categories/admin').then(({ data }) => setAllCategories(Array.isArray(data) ? data : [])).catch(() => {});
   }, []);
 
   useEffect(() => {

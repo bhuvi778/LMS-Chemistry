@@ -1,3 +1,4 @@
+import { reportRazorpayFailure } from '../utils/razorpay.js';
 import { useState } from 'react';
 import { X, CheckCircle, Loader2, Coins, AlertCircle } from 'lucide-react';
 import api from '../api/client';
@@ -105,6 +106,7 @@ export default function BuyCoinsModal({ isOpen, onClose, onRequestSubmitted }) {
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`);
         setBusy(false);
       });

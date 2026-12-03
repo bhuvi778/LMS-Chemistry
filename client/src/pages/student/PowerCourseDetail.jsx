@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../../api/client.js';
+import CourseInstallments from '../../components/CourseInstallments.jsx';
 import {
   ArrowLeft,
   ArrowRight,
@@ -21,8 +22,8 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
-import { getCheckoutPricing } from '../../utils/pricing.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { getCheckoutPricing, getCoinRedemption } from '../../utils/pricing.js';
 
 const POWER_BATCH_COIN_MINIMUM = 30;
 
@@ -262,6 +263,7 @@ export default function PowerCourseDetail() {
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`);
         setBusy(false);
       });
@@ -288,7 +290,7 @@ export default function PowerCourseDetail() {
   const coinBalance = user?.coins || 0;
   const canRedeemCoins = user && user.role !== 'admin' && coinBalance >= POWER_BATCH_COIN_MINIMUM;
   const coinDiscount = redeemCoins && canRedeemCoins
-    ? Math.min(coinBalance, Math.floor(priceAfterCoupon))
+    ? getCoinRedemption(priceAfterCoupon, coinBalance)
     : 0;
   const displayPrice = Math.max(0, Math.round((priceAfterCoupon - coinDiscount) * 100) / 100);
   const checkoutPricing = getCheckoutPricing(displayPrice);
@@ -389,6 +391,7 @@ export default function PowerCourseDetail() {
     <div className="bg-[#f6f8fb] min-h-screen">
     <div className="container-x py-5 md:py-7 space-y-6 pb-16">
       
+      <CourseInstallments course={course} enrollment={enrolled ? {} : null} onPaid={() => navigate(`/student/power-batch/${course._id}/learn`)} />
       {/* Back Link */}
       <Link to="/power-batch" className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-500 hover:text-brand-700 transition">
         <ArrowLeft size={13} /> Back to Power Batch
@@ -812,6 +815,9 @@ export default function PowerCourseDetail() {
                     <p className="text-xs font-bold text-slate-800">Redeem Ace Coins</p>
                     <p className="text-[10px] text-slate-500 font-semibold">
                       You have {coinBalance} coins · minimum {POWER_BATCH_COIN_MINIMUM} required
+                    </p>
+                    <p className="text-[10px] text-slate-500 font-semibold">
+                      Redeem up to 50% of the payable price after coupons.
                     </p>
                   </div>
                 </div>

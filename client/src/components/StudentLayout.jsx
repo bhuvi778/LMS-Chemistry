@@ -4,12 +4,16 @@ import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api/client.js';
 import toast from 'react-hot-toast';
 import SupportChatWidget from './SupportChatWidget.jsx';
+import StudentMobileNav from './StudentMobileNav.jsx';
+import BrandLogo from './BrandLogo.jsx';
 import NotificationBell from './NotificationBell.jsx';
 import {
   Home,
   Video,
+  Clapperboard,
   ListChecks,
   Library,
+  Headphones,
   Flame,
   Coins,
   Users,
@@ -33,6 +37,7 @@ import {
   Clock,
   BookOpen,
   BookMarked,
+  CreditCard,
   Bookmark,
   Flag,
   Calendar,
@@ -46,6 +51,7 @@ import {
   Youtube,
   Instagram,
   Facebook,
+  Globe,
   Beaker,
   Thermometer,
   FlaskConical,
@@ -84,6 +90,7 @@ const WhatsAppIcon = ({ size = 16, className = 'text-slate-400' }) => (
 const SOCIAL_CHANNEL_LINKS = [
   { I: Instagram, href: 'https://www.instagram.com/ace2examz', label: 'Instagram', color: 'text-fuchsia-400' },
   { I: Facebook, href: 'https://facebook.com/ace2examzz', label: 'Facebook', color: 'text-blue-500' },
+  { I: Globe, href: 'https://www.ace2examz.com', label: 'Website', color: 'text-cyan-400' },
 ];
 
 const DEFAULT_YOUTUBE_CHANNEL_URL = 'https://www.youtube.com/@ace2examz';
@@ -108,6 +115,14 @@ const navSections = [
     ]
   },
   {
+    title: 'Ace2Reels',
+    icon: Clapperboard,
+    isDirect: true,
+    items: [
+      { to: '/student/reels', label: 'Ace2Reels', icon: Clapperboard },
+    ],
+  },
+  {
     title: 'LEARN',
     icon: Library,
     items: [
@@ -116,7 +131,8 @@ const navSections = [
       { to: '/student/vod-batch', label: 'VOD Batch', icon: Video, badge: 'NEW' },
       { to: '/student/live-classes', label: 'Live Classes', icon: Video },
       { to: '/student/yt-lectures', label: 'YT Lectures', icon: Youtube, badge: 'FREE' },
-      { to: '/student/library', label: 'Library', icon: Library },
+      { to: '/student/library', label: 'Ace Library', icon: Library },
+      { to: '/student/audiobooks', label: 'Audio Books', icon: Headphones, badge: 'NEW' },
       { to: '/student/downloads', label: 'My Downloads', icon: DownloadCloud },
       { to: '/student/doubts', label: 'Ask Doubts', icon: HelpCircle },
     ]
@@ -135,6 +151,8 @@ const navSections = [
     items: [
       { to: '/student/practice', label: 'Practice', icon: ListChecks },
       { to: '/student/my-mistakes', label: 'My Mistakes', icon: XCircle },
+      { to: '/student/mistake-book', label: 'Ace2Rewise Mistake Book', icon: BookOpen, badge: 'NEW' },
+      { to: '/student/my-notebook', label: 'My Notebook', icon: BookMarked, badge: 'NEW' },
       { to: '/student/revision-queue', label: 'Revision Queue', icon: Repeat },
       { to: '/student/saved-questions', label: 'Saved Questions', icon: Bookmark },
       { to: '/student/reported-questions', label: 'Reported Questions', icon: Flag },
@@ -236,7 +254,9 @@ const navSections = [
     title: 'MORE',
     icon: Shield,
     items: [
+      { to: '/student/app-feature', label: 'App Feature', icon: Video },
       { to: '/student/feed', label: 'Feed', icon: Rss },
+      { to: '/student/status', label: 'Status', icon: Clock },
       { to: '/student/support', label: 'Chat Support', icon: MessageSquare },
       { to: '/student/contact', label: 'Contact Us', icon: Phone },
       { to: '/student/privacy-policy', label: 'Privacy Policy', icon: Shield },
@@ -516,7 +536,7 @@ export default function StudentLayout() {
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification('Complete your Ace2Examz profile', {
           body: 'Add your learning details to unlock payments and personalized recommendations.',
-          icon: '/logo-dark.png',
+          icon: '/Glossy A2 Science Achievement Emblem.png',
           tag: 'complete-profile-reminder',
         });
       }
@@ -543,7 +563,18 @@ export default function StudentLayout() {
 
   useEffect(() => {
     if (mainRef.current) mainRef.current.scrollTop = 0;
+    setMobileOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!mobileOpen) return undefined;
+    setOpenGroups((groups) => groups['PREP ARENA'] ? { ...groups, 'PREP ARENA': false } : groups);
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setMobileOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [mobileOpen]);
 
   useEffect(() => {
     const previousBodyOverflow = document.body.style.overflow;
@@ -930,17 +961,16 @@ export default function StudentLayout() {
       {/* Brand Header */}
       <div className="p-6 border-b border-slate-800/80 flex justify-center">
         <Link to="/" className="flex items-center group">
-          <img
-            src="/logo-light.png"
+          <BrandLogo
+            dark
             alt="Ace2Examz Logo"
             className="h-10 w-auto object-contain transition-transform duration-200 group-hover:scale-[1.02]"
-            onError={(e) => { e.currentTarget.src = "/logo-dark.png"; }}
           />
         </Link>
       </div>
 
       {/* Navigation Groups */}
-      <nav className="flex-1 overflow-y-auto px-3 py-6 space-y-2 no-scrollbar">
+      <nav className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-6 space-y-2 no-scrollbar">
         {navSections.map((section) => {
           const filteredItems = section.items;
           if (filteredItems.length === 0) return null;
@@ -965,7 +995,7 @@ export default function StudentLayout() {
                         target="_blank"
                         rel="noopener noreferrer"
                         onClick={() => setMobileOpen(false)}
-                        className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
+                        className="flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 text-slate-400 hover:bg-slate-800/50 hover:text-slate-200"
                       >
                         <div className="flex items-center gap-3">
                           {isWhatsapp ? (
@@ -992,7 +1022,7 @@ export default function StudentLayout() {
                       key={item.to}
                       to={item.to}
                       onClick={() => setMobileOpen(false)}
-                      className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${isActive
+                      className={`flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 ${isActive
                         ? 'bg-gradient-brand text-white shadow-soft font-black scale-[1.02]'
                         : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-200'
                         }`}
@@ -1021,8 +1051,9 @@ export default function StudentLayout() {
             <div key={section.title} className="space-y-1">
               <button
                 type="button"
+                aria-expanded={isOpen}
                 onClick={() => toggleGroup(section.title)}
-                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-bold transition-all duration-200 ${hasActiveChild
+                className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-[13px] font-bold transition-all duration-200 ${hasActiveChild
                   ? 'text-white bg-slate-800/60 font-black'
                   : 'text-slate-400 hover:bg-slate-800/30 hover:text-slate-200'
                   }`}
@@ -1051,7 +1082,7 @@ export default function StudentLayout() {
                           target="_blank"
                           rel="noopener noreferrer"
                           onClick={() => setMobileOpen(false)}
-                          className="flex items-center gap-3 px-3 py-2 rounded-lg text-xs font-semibold transition text-slate-400 hover:text-slate-200 hover:bg-slate-800/30"
+                          className="flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-semibold transition text-slate-400 hover:text-slate-200 hover:bg-slate-800/30"
                         >
                           {isWhatsapp ? (
                             <WhatsAppIcon size={14} className="text-emerald-500" />
@@ -1076,7 +1107,7 @@ export default function StudentLayout() {
                          key={item.to}
                          to={item.to}
                          onClick={() => setMobileOpen(false)}
-                         className={`flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition ${isItemActive
+                         className={`flex items-center justify-between px-3 py-2 rounded-lg text-[13px] font-semibold transition ${isItemActive
                            ? 'text-white font-bold bg-gradient-brand shadow-sm scale-[1.02]'
                            : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
                            }`}
@@ -1126,7 +1157,7 @@ export default function StudentLayout() {
               <div className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-white/12 text-amber-200 ring-1 ring-white/10">
                 <Gift size={17} />
               </div>
-              <h3 className="font-display text-sm font-black text-white">Refer & Earn</h3>
+              <h3 className="font-display text-[13px] font-black text-white">Refer & Earn</h3>
               <p className="mt-1.5 text-[10px] font-semibold leading-relaxed text-violet-100/80">
                 Invite your friends and earn exciting coins
               </p>
@@ -1155,7 +1186,7 @@ export default function StudentLayout() {
           <WhatsAppIcon size={14} className="text-emerald-500 animate-pulse" />
           <span>WhatsApp Channel</span>
         </a>
-        <div className="mt-2 grid grid-cols-3 gap-2">
+        <div className="mt-2 grid grid-cols-4 gap-2">
           <a
             href={activeYoutubeChannelUrl}
             target="_blank"
@@ -1218,23 +1249,22 @@ export default function StudentLayout() {
   );
 
   return (
-    <div className="student-lms-shell h-screen bg-slate-50/60 flex flex-col md:flex-row font-sans overflow-hidden">
+    <div className="student-lms-shell h-screen bg-slate-50/60 flex flex-col lg:flex-row font-sans overflow-hidden">
       {/* Mobile Top Bar */}
-      <header className="md:hidden h-16 bg-white border-b border-slate-100 px-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
+      <header className="lg:hidden h-16 shrink-0 bg-white border-b border-slate-100 px-2 min-[360px]:px-4 flex items-center justify-between sticky top-0 z-30 shadow-xs">
         <Link to="/" className="flex items-center">
-          <img
-            src="/logo-dark.png"
+          <BrandLogo
             alt="Ace2Examz Logo"
-            className="h-8 w-auto object-contain"
+            className="h-7 w-20 min-[360px]:h-8 min-[360px]:w-24 object-contain"
             onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
         </Link>
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 items-center gap-1 sm:gap-2">
           {/* Mobile Streak & Wallet indicators */}
-          <Link to="/student/streak" className="flex items-center gap-1 bg-amber-50 text-amber-700 px-2.5 py-1 rounded-lg text-xs font-bold border border-amber-100/50">
+          <Link to="/student/streak" className="hidden min-[360px]:flex shrink-0 whitespace-nowrap items-center gap-1 bg-amber-50 text-amber-700 px-2 py-1 rounded-lg text-[10px] min-[360px]:text-xs font-bold border border-amber-100/50">
             🔥 {user?.streak || 0}
           </Link>
-          <Link to="/student/wallet" className="flex items-center gap-1 bg-yellow-50 text-yellow-700 px-2.5 py-1 rounded-lg text-xs font-bold border border-yellow-100/50">
+          <Link to="/student/wallet" className="flex shrink-0 whitespace-nowrap items-center gap-1 bg-yellow-50 text-yellow-700 px-2 py-1 rounded-lg text-[10px] min-[360px]:text-xs font-bold border border-yellow-100/50">
             🪙 {user?.coins || 0}
           </Link>
           <Link
@@ -1251,6 +1281,10 @@ export default function StudentLayout() {
           </div>
           <NotificationBell />
           <button
+            type="button"
+            aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+            aria-expanded={mobileOpen}
+            aria-controls="student-mobile-menu"
             onClick={() => setMobileOpen(!mobileOpen)}
             className="p-2 rounded-xl text-slate-500 hover:bg-slate-50 transition"
           >
@@ -1260,17 +1294,20 @@ export default function StudentLayout() {
       </header>
 
       {/* Sidebar - Desktop */}
-      <aside className="hidden md:block w-64 sticky top-0 shrink-0 shadow-sm z-20 h-screen">
+      <aside className="hidden lg:block w-64 sticky top-0 shrink-0 shadow-sm z-20 h-screen">
         {sidebarContent}
       </aside>
 
       {/* Sidebar - Mobile Drawer */}
       {mobileOpen && (
-        <div className="md:hidden fixed inset-0 z-[80] flex">
+        <div className="lg:hidden fixed inset-0 z-[80] flex">
           {/* Overlay */}
           <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm transition-opacity" onClick={() => setMobileOpen(false)} />
           {/* Sidebar content */}
-          <div className="relative flex flex-col w-64 max-w-xs h-full bg-slate-900 animate-slide-in">
+          <div id="student-mobile-menu" role="dialog" aria-modal="true" aria-label="Student menu" className="student-mobile-drawer relative flex min-h-0 w-64 max-w-[85vw] flex-col bg-slate-900 animate-slide-in" style={{ height: '100dvh', paddingTop: 'env(safe-area-inset-top, 0px)', paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
+            <button type="button" onClick={() => setMobileOpen(false)} aria-label="Close menu" className="absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center rounded-full bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white">
+              <X size={18} />
+            </button>
             {sidebarContent}
           </div>
         </div>
@@ -1279,22 +1316,23 @@ export default function StudentLayout() {
       {/* Content Area & Global Header */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {/* Global Content Header (Desktop Only) */}
-        <header className="hidden md:flex h-16 bg-white border-b border-slate-100 px-8 items-center justify-between sticky top-0 z-30">
-          <div>
+        <header className="hidden lg:flex h-16 bg-white border-b border-slate-100 px-6 xl:px-8 items-center justify-between sticky top-0 z-30">
+          <div className="min-w-0 flex-1 pr-4">
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Workspace</span>
-            <h2 className="text-xs font-bold text-slate-700 mt-0.5 capitalize">
+            <h2 className="truncate text-xs font-bold text-slate-700 mt-0.5 capitalize">
               {(() => {
                  const pageNameMap = {
                   dashboard: 'Dashboard', courses: 'My Courses', practice: 'Practice Tests',
-                  library: 'Library', doubts: 'Ask Doubts', streak: 'Streak', wallet: 'Coins Wallet',
+                  library: 'Ace Library', doubts: 'Ask Doubts', streak: 'Streak', wallet: 'Coins Wallet',
                   refer: 'Refer & Earn', profile: 'My Profile', orders: 'My Orders', 'ace-store': 'Ace E- Store',
-                  feed: 'Feed', contact: 'Contact Us', 'privacy-policy': 'Privacy Policy',
-                  'ask-prepiify': 'Ask Prepiify', learn: 'Course Player', 'live-classes': 'Live Classes', 'yt-lectures': 'YT Lectures',
+                  'lms-subscription': 'Ace Premium',
+                  'app-feature': 'App Feature', feed: 'Feed', status: 'Status', reels: 'Ace2Reels', contact: 'Contact Us', 'privacy-policy': 'Privacy Policy',
+                  'ask-prepiify': 'Ask Prepiify', learn: 'Course Player', 'live-classes': 'Live Classes', 'yt-lectures': 'YT Lectures', 'chapter-revision': 'Chapter Revision',
                   mentorship: '1:1 Session',
                   temperature: 'Celsius to Fahrenheit', 'mole-calculators': 'Mole Calculators',
                   dictionary: 'Chemistry Dictionary', 'periodic-table': 'Periodic Table', 'periodic-trends': 'Periodic Trends', ions: 'Common Ions',
                   'chem-labs': 'Chem Labs', 'vedic-maths': 'Vedic Maths', 'ai-classroom': 'Ace AI Classroom',
-                  'my-mistakes': 'My Mistakes', 'revision-queue': 'Revision Queue',
+                  'my-mistakes': 'My Mistakes', 'mistake-book': 'Ace2Rewise Mistake Book', 'mistake-book-subscription': 'Ace2Rewise Mistake Subscription', 'revision-queue': 'Revision Queue',
                   'saved-questions': 'Saved Questions', 'reported-questions': 'Reported Questions'
                 };
                 const segments = location.pathname.split('/').filter(Boolean);
@@ -1304,9 +1342,9 @@ export default function StudentLayout() {
                })()}
             </h2>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex shrink-0 items-center gap-2 xl:gap-4">
             {highestPlan && (
-              <span className="flex items-center gap-1.5 bg-indigo-50 border border-indigo-100 text-indigo-700 px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-sm">
+              <span className="hidden xl:flex whitespace-nowrap items-center gap-1.5 bg-indigo-50 border border-indigo-100 text-indigo-700 px-3.5 py-1.5 rounded-xl text-xs font-black uppercase tracking-wider shadow-sm">
                 ✨ {highestPlan.toLowerCase().includes('plan') ? highestPlan : `${highestPlan} Plan`}
               </span>
             )}
@@ -1326,7 +1364,7 @@ export default function StudentLayout() {
             {/* Quick stats indicators */}
             <Link
               to="/student/streak"
-              className="flex items-center gap-2 bg-amber-50/70 border border-amber-100/50 hover:bg-amber-100/60 text-amber-700 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
+              className="flex whitespace-nowrap items-center gap-2 bg-amber-50/70 border border-amber-100/50 hover:bg-amber-100/60 text-amber-700 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
               title="Daily Attendance Streak"
             >
               <Flame size={14} className="text-amber-500 animate-pulse" />
@@ -1334,7 +1372,7 @@ export default function StudentLayout() {
             </Link>
             <Link
               to="/student/wallet"
-              className="flex items-center gap-2 bg-yellow-50/70 border border-yellow-100/50 hover:bg-yellow-100/60 text-yellow-700 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
+              className="flex whitespace-nowrap items-center gap-2 bg-yellow-50/70 border border-yellow-100/50 hover:bg-yellow-100/60 text-yellow-700 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
               title="Ace Coins Balance"
             >
               <Coins size={14} className="text-yellow-500" />
@@ -1345,7 +1383,7 @@ export default function StudentLayout() {
               href="https://www.whatsapp.com/channel/0029Vb6vGgl7oQhVzPOMuL05"
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center gap-2 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-700 border border-emerald-100/50 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
+              className="hidden xl:flex whitespace-nowrap items-center gap-2 bg-emerald-50 hover:bg-emerald-100/80 text-emerald-700 border border-emerald-100/50 px-3.5 py-1.5 rounded-xl text-xs font-bold transition"
               title="Join WhatsApp Channel"
             >
               <WhatsAppIcon size={14} className="text-emerald-500 animate-pulse" />
@@ -1383,7 +1421,7 @@ export default function StudentLayout() {
           </div>
         </header>
 
-        <main ref={mainRef} data-tour-id="page-content" className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 md:p-8 flex flex-col justify-between">
+        <main ref={mainRef} data-tour-id="page-content" className="flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 flex flex-col justify-between">
           <div className={`${location.pathname.startsWith('/student/ace-skills/ai-classroom') ? 'max-w-none' : 'max-w-5xl mx-auto'} w-full flex-1`}>
             {activePomodoro?.activeLock && location.pathname !== '/student/focus' && (
               <ActivePomodoroStatus
@@ -1619,7 +1657,8 @@ export default function StudentLayout() {
           </div>
         </div>
       )}
-      <SupportChatWidget />
+      <StudentMobileNav menuOpen={mobileOpen} onToggleMenu={() => setMobileOpen((value) => !value)} />
+      <SupportChatWidget aboveMobileNav />
     </div>
   );
 }

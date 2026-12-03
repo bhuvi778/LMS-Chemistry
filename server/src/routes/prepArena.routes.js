@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { protect } from '../middleware/auth.js';
+import { requireLmsAccess } from '../middleware/lmsAccess.js';
 import {
   answerInfinitePracticeQuestion,
   answerDppTestQuestion,
@@ -34,6 +35,7 @@ import {
 const router = Router();
 
 router.use(protect);
+router.use(['/dpps', '/pyq', '/infinite-practice'], requireLmsAccess);
 
 router.get('/dpps/chapters', getDppChapters);
 router.get('/dpps/chapters/:chapterId', getDppChapter);

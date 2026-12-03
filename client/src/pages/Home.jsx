@@ -1,10 +1,9 @@
 import { useEffect, useState, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence, useInView, useMotionValue, useTransform } from 'framer-motion';
 import {
   ChevronLeft,
   ChevronRight,
-  X,
   Sparkles,
   Award,
   Users,
@@ -39,8 +38,11 @@ import {
 } from 'lucide-react';
 import api from '../api/client.js';
 import CourseCard from '../components/CourseCard.jsx';
+import TopperCard from '../components/TopperCard.jsx';
 import ChemHero from '../components/ChemHero.jsx';
 import HeroCanvas from '../components/HeroCanvas.jsx';
+import HomeSignature from '../components/HomeSignature.jsx';
+import SampleLecturePlayer from '../components/SampleLecturePlayer.jsx';
 
 // Fallback palette — auto-assigned when admin hasn't set a custom icon/color
 const CAT_COLORS = ['from-blue-500 to-indigo-600', 'from-green-500 to-emerald-600', 'from-orange-500 to-amber-600', 'from-rose-500 to-pink-600', 'from-violet-500 to-purple-600', 'from-cyan-500 to-sky-600', 'from-teal-500 to-emerald-600', 'from-fuchsia-500 to-purple-600', 'from-yellow-500 to-orange-500', 'from-sky-500 to-blue-600'];
@@ -155,6 +157,7 @@ function Tilt3D({ children, className, intensity = 7 }) {
 }
 
 export default function Home() {
+  const { key: pageEntry } = useLocation();
   const [banners, setBanners] = useState([]);
   const [courses, setCourses] = useState([]);
   const [highlights, setHighlights] = useState([]);
@@ -165,8 +168,6 @@ export default function Home() {
   const [activeCat, setActiveCat] = useState('ALL');
   const [slide, setSlide] = useState(0);
   const [heroMouse, setHeroMouse] = useState({ x: -200, y: -200 });
-  const [activePopup, setActivePopup] = useState(null);
-  const [showPopup, setShowPopup] = useState(false);
 
   useEffect(() => {
     api.get('/content/banner').then(r => setBanners(r.data)).catch(() => {});
@@ -176,12 +177,6 @@ export default function Home() {
     api.get('/content/review').then(r => setReviews(r.data)).catch(() => {});
     api.get('/content/video').then(r => setVideos(r.data)).catch(() => {});
     api.get('/categories').then(r => setCategories(r.data)).catch(() => {});
-    api.get('/popups/active').then(r => {
-      if (r.data && !localStorage.getItem(`popup_seen_${r.data._id}`)) {
-        setActivePopup(r.data);
-        setTimeout(() => setShowPopup(true), 1200);
-      }
-    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -232,7 +227,7 @@ export default function Home() {
                   <span className="bg-clip-text text-transparent bg-gradient-to-r from-brand-400 via-violet-400 to-fuchsia-400">Crack Every Exam</span>
                 </h1>
                 <p className="mt-5 text-base sm:text-lg text-white/65 max-w-2xl leading-relaxed">
-                  {banners[slide]?.description || 'JEE · NEET · CSIR-NET · GATE · IIT-JAM · IAT · NEST · TIFR — 600+ HD lectures, 15,000+ PYQs, live doubt classes & AI progress tracking by IIT/IISc faculty.'}
+                  {banners[slide]?.description || 'JEE · NEET · CSIR-NET · GATE · IIT-JAM · IAT · NEST · TIFR — 600+ HD lectures, 15,000+ PYQs, live doubt classes & AI progress tracking by experienced educators.'}
                 </p>
               </motion.div>
             </AnimatePresence>
@@ -245,7 +240,7 @@ export default function Home() {
               </Link>
             </div>
             <div className="flex flex-wrap gap-2.5 mt-8">
-              {[{ icon: BadgeCheck, label: 'IIT/IISc Faculty' }, { icon: ShieldCheck, label: '100% Secure' }, { icon: Download, label: 'Offline Access' }, { icon: Zap, label: 'Live Doubt Support' }].map(b => (
+              {[{ icon: BadgeCheck, label: 'Experienced Faculty' }, { icon: ShieldCheck, label: '100% Secure' }, { icon: Download, label: 'Offline Access' }, { icon: Zap, label: 'Live Doubt Support' }].map(b => (
                 <div key={b.label} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-white/75 text-xs font-semibold backdrop-blur-sm">
                   <b.icon size={13} className="text-brand-300" />{b.label}
                 </div>
@@ -507,8 +502,8 @@ export default function Home() {
         <div className="container-x">
           <div className="text-center mb-14">
             <span className="chip bg-amber-50 text-amber-700 border border-amber-100 mb-4"><GraduationCap size={13} /> Expert Faculty</span>
-            <h2 className="heading">Learn from the <span className="gradient-text">best IIT/IISc minds</span></h2>
-            <p className="text-slate-500 mt-2 max-w-xl mx-auto">Our faculty are JEE/CSIR toppers themselves — they know exactly what it takes to crack these exams.</p>
+            <h2 className="heading">Learn from the <span className="gradient-text">experienced educators</span></h2>
+            <p className="text-slate-500 mt-2 max-w-xl mx-auto">Build strong concepts with experienced educators who guide you through every stage of your exam preparation.</p>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {FACULTY.map((f, i) => (
@@ -549,17 +544,8 @@ export default function Home() {
             </div>
             <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5">
               {toppers.slice(0, 8).map((t, i) => (
-                <motion.div key={t._id} initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.05 }} className="group card overflow-hidden">
-                  <div className="relative h-48 bg-gradient-brand overflow-hidden">
-                    {t.image && <img src={t.image} alt={t.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />}
-                    <div className="absolute inset-0 bg-gradient-to-t from-slate-900/80 via-transparent to-transparent" />
-                    <div className="absolute top-3 left-3 chip bg-amber-400 text-amber-900 shadow"><Trophy size={11} /> {t.rank}</div>
-                    <div className="absolute bottom-3 left-3 right-3">
-                      <div className="font-black text-white text-base leading-tight">{t.title}</div>
-                      <div className="text-[11px] text-white/80 font-semibold mt-0.5">{t.exam} • {t.year}</div>
-                    </div>
-                  </div>
-                  <div className="p-4"><p className="text-sm text-slate-600 line-clamp-2">{t.description}</p></div>
+                <motion.div key={t._id} initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.05 }} className="h-full">
+                  <TopperCard topper={t} />
                 </motion.div>
               ))}
             </div>
@@ -611,7 +597,7 @@ export default function Home() {
               {videos.slice(0, 3).map(v => (
                 <div key={v._id} className="card overflow-hidden group">
                   <div className="aspect-video bg-slate-900">
-                    <iframe src={v.videoUrl} title={v.title} className="w-full h-full" frameBorder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen />
+                    <SampleLecturePlayer key={pageEntry} video={v} />
                   </div>
                   <div className="p-5">
                     <span className="chip bg-brand-50 text-brand-700 text-[10px] mb-2">Free</span>
@@ -678,85 +664,7 @@ export default function Home() {
           </div>
         </div>
       </section>
-      {/* Promotional Popup Overlay */}
-      <AnimatePresence>
-        {showPopup && activePopup && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4"
-            onClick={() => {
-              localStorage.setItem(`popup_seen_${activePopup._id}`, 'true');
-              setShowPopup(false);
-            }}
-          >
-            <motion.div
-              initial={{ scale: 0.9, y: 20, opacity: 0 }}
-              animate={{ scale: 1, y: 0, opacity: 1 }}
-              exit={{ scale: 0.9, y: 20, opacity: 0 }}
-              transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-              className="bg-white rounded-3xl overflow-hidden shadow-2xl max-w-md w-full border border-slate-100 relative flex flex-col"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                onClick={() => {
-                  localStorage.setItem(`popup_seen_${activePopup._id}`, 'true');
-                  setShowPopup(false);
-                }}
-                className="absolute top-4 right-4 z-10 w-8 h-8 rounded-full bg-slate-900/10 hover:bg-slate-900/20 text-slate-700 flex items-center justify-center backdrop-blur-sm transition"
-              >
-                <X size={16} />
-              </button>
-
-              {activePopup.image && (
-                <div className="h-48 overflow-hidden bg-slate-100">
-                  <img src={activePopup.image} alt={activePopup.title} className="w-full h-full object-cover" />
-                </div>
-              )}
-
-              <div className="p-6 text-center space-y-4">
-                <span className="inline-block px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold uppercase tracking-wider">
-                  Special Announcement
-                </span>
-                <h3 className="font-display font-extrabold text-slate-800 text-xl leading-snug">
-                  {activePopup.title}
-                </h3>
-                {activePopup.description && (
-                  <p className="text-slate-500 text-sm leading-relaxed">
-                    {activePopup.description}
-                  </p>
-                )}
-                
-                <div className="pt-2">
-                  {activePopup.link ? (
-                    <a
-                      href={activePopup.link}
-                      onClick={() => {
-                        localStorage.setItem(`popup_seen_${activePopup._id}`, 'true');
-                        setShowPopup(false);
-                      }}
-                      className="btn-primary w-full justify-center py-3 text-sm font-bold shadow-md"
-                    >
-                      {activePopup.buttonText || 'View Offer'}
-                    </a>
-                  ) : (
-                    <button
-                      onClick={() => {
-                        localStorage.setItem(`popup_seen_${activePopup._id}`, 'true');
-                        setShowPopup(false);
-                      }}
-                      className="btn-primary w-full justify-center py-3 text-sm font-bold shadow-md"
-                    >
-                      {activePopup.buttonText || 'Dismiss'}
-                    </button>
-                  )}
-                </div>
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <HomeSignature />
     </div>
   );
 }

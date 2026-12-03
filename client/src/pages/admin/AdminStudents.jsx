@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import Pagination, { usePaged } from '../../components/Pagination.jsx';
 import VerifiedStudentBadge from '../../components/VerifiedStudentBadge.jsx';
+import StudentSalesAccess from '../../components/admin/StudentSalesAccess.jsx';
 
 const PAGE_SIZE = 12;
 const PLAN_RANK = { batch: 1, pro: 2, infinity: 3 };
@@ -1190,6 +1191,7 @@ function StudentModal({ id, onClose, onChanged }) {
               </div>
             </div>
 
+            <StudentSalesAccess studentId={id} onChanged={() => { load(); onChanged?.(); }} />
             <div>
               <div className="flex items-center justify-between mb-2">
                 <h4 className="font-bold text-sm flex items-center gap-2"><BookOpen size={14} className="text-brand-600" /> Enrolled Courses ({standardEnrollments.length})</h4>

@@ -162,7 +162,7 @@ self.addEventListener('push', (event) => {
     const target = payload.fcmOptions?.link || data.link || data.click_action || '/';
     const options = {
       body: notification.body || data.body || '',
-      icon: notification.icon || data.icon || '/icons/icon-192x192.png',
+      icon: notification.icon || data.icon || '/Glossy A2 Science Achievement Emblem.png',
       badge: '/icons/badge-72x72.png',
       image,
       tag: data.tag || undefined,

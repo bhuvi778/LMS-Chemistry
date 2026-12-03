@@ -121,7 +121,7 @@ export const getRecordingStatus = asyncHandler(async (req, res) => {
       if (lc.course) courseIds.push(lc.course);
       if (lc.courses?.length) lc.courses.forEach(c => courseIds.push(c._id || c));
       if (courseIds.length > 0) {
-        const enrolled = await Enrollment.exists({ student: req.user._id, course: { $in: courseIds } });
+        const enrolled = await Enrollment.exists({ student: req.user._id, course: { $in: courseIds }, paymentStatus: 'paid', isPaused: { $ne: true }, $or: [{ validUntil: null }, { validUntil: { $gt: new Date() } }] });
         if (!enrolled) { res.status(403); throw new Error('Not enrolled in this course'); }
       }
     }

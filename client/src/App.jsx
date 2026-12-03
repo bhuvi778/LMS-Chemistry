@@ -1,11 +1,15 @@
-import { Routes, Route, useLocation, Navigate, useParams } from 'react-router-dom';
-import { lazy, Suspense, useEffect } from 'react';
-import toast from 'react-hot-toast';
+import LogoLoader from './components/LogoLoader.jsx';
+import { Routes, Route, useLocation, Navigate, useParams, Outlet } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useLayoutEffect } from 'react';
 import api from './api/client.js';
 
 function LearnRedirect() {
   const { courseId } = useParams();
   return <Navigate to={`/student/learn/${courseId}`} replace />;
+}
+
+function LmsToolOutlet() {
+  return <Outlet />;
 }
 
 function PowerBatchAdminRedirect({ suffix }) {
@@ -24,11 +28,36 @@ function PowerBatchPublicRedirect() {
 }
 
 function ScrollToTop() {
-  const { pathname } = useLocation();
-  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  const { pathname, key } = useLocation();
+  const pageEntry = pathname === '/' ? key : pathname;
+  useLayoutEffect(() => {
+    const resetScroll = () => {
+      const position = { top: 0, left: 0, behavior: 'instant' };
+      window.scrollTo(position);
+      document.documentElement.scrollTo(position);
+      // The site's fixed-height body is also a scroll container.
+      document.body.scrollTo(position);
+    };
+
+    resetScroll();
+    let frame;
+    const resetAfterRestore = () => {
+      resetScroll();
+      // Nested scroll positions can be restored after the pageshow event.
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(resetScroll);
+    };
+    // Restoring a tab from the back/forward cache does not remount React.
+    window.addEventListener('pageshow', resetAfterRestore);
+    return () => {
+      window.removeEventListener('pageshow', resetAfterRestore);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [pageEntry]);
   return null;
 }
 import ProtectedRoute from './components/ProtectedRoute.jsx';
+import LmsAccessGate from './components/LmsAccessGate.jsx';
 
 const Navbar = lazy(() => import('./components/Navbar.jsx'));
 const Footer = lazy(() => import('./components/Footer.jsx'));
@@ -36,11 +65,20 @@ const Home = lazy(() => import('./pages/Home.jsx'));
 const Login = lazy(() => import('./pages/Login.jsx'));
 const Register = lazy(() => import('./pages/Register.jsx'));
 const SupportChatWidget = lazy(() => import('./components/SupportChatWidget.jsx'));
+const PromoPopup = lazy(() => import('./components/PromoPopup.jsx'));
 
 const Courses = lazy(() => import('./pages/Courses.jsx'));
 const VodCatalog = lazy(() => import('./pages/VodCatalog.jsx'));
 const CourseDetail = lazy(() => import('./pages/CourseDetail.jsx'));
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'));
+const StatusPage = lazy(() => import('./pages/student/StatusPage.jsx'));
+const AdminStatuses = lazy(() => import('./pages/admin/AdminStatuses.jsx'));
+const ReelsViewer = lazy(() => import('./components/reels/ReelsViewer.jsx'));
+const ReelChannels = lazy(() => import('./pages/student/ReelChannels.jsx'));
+const ReelCreator = lazy(() => import('./pages/student/ReelCreator.jsx'));
+const AdminReels = lazy(() => import('./pages/admin/AdminReels.jsx'));
+const AdminChapterRevision = lazy(() => import('./pages/admin/AdminChapterRevision.jsx'));
+const ChapterRevisionPage = lazy(() => import('./pages/student/ChapterRevisionPage.jsx'));
 const Results = lazy(() => import('./pages/Results.jsx'));
 const About = lazy(() => import('./pages/About.jsx'));
 const Profile = lazy(() => import('./pages/Profile.jsx'));
@@ -50,6 +88,7 @@ const Feed = lazy(() => import('./pages/Feed.jsx'));
 const TestPortal = lazy(() => import('./pages/TestPortal.jsx'));
 const TakeTest = lazy(() => import('./pages/TakeTest.jsx'));
 const Ebooks = lazy(() => import('./pages/Ebooks.jsx'));
+const Audiobooks = lazy(() => import('./pages/student/Audiobooks.jsx'));
 const AskDoubt = lazy(() => import('./pages/AskDoubt.jsx'));
 const TestResult = lazy(() => import('./pages/TestResult.jsx'));
 const TestSeriesDetail = lazy(() => import('./pages/TestSeriesDetail.jsx'));
@@ -73,7 +112,12 @@ const AdminStudents = lazy(() => import('./pages/admin/AdminStudents.jsx'));
 const AdminGamification = lazy(() => import('./pages/admin/AdminGamification.jsx'));
 const AdminEnrollments = lazy(() => import('./pages/admin/AdminEnrollments.jsx'));
 const AdminSubscriptions = lazy(() => import('./pages/admin/AdminSubscriptions.jsx'));
+const AdminMistakeBookSubscriptions = lazy(() => import('./pages/admin/AdminMistakeBookSubscriptions.jsx'));
+const MistakeBookSubscriptionPage = lazy(() => import('./pages/student/MistakeBookSubscriptionPage.jsx'));
+const AdminLmsSubscriptions = lazy(() => import('./pages/admin/AdminLmsSubscriptions.jsx'));
 const AdminAceSkillsInsights = lazy(() => import('./pages/admin/AdminAceSkillsInsights.jsx'));
+const AppFeature = lazy(() => import('./pages/AppFeature.jsx'));
+const LearningToolPreview = lazy(() => import('./components/LearningToolPreview.jsx'));
 const AdminContent = lazy(() => import('./pages/admin/AdminContent.jsx'));
 const AdminChemToolContent = lazy(() => import('./pages/admin/AdminChemToolContent.jsx'));
 const AdminPeriodicElementNotes = lazy(() => import('./pages/admin/AdminPeriodicElementNotes.jsx'));
@@ -125,9 +169,12 @@ const ReferAndEarn = lazy(() => import('./pages/student/ReferAndEarn.jsx'));
 const SavedQuestions = lazy(() => import('./pages/student/SavedQuestions.jsx'));
 const ReportedQuestions = lazy(() => import('./pages/student/ReportedQuestions.jsx'));
 const MyMistakes = lazy(() => import('./pages/student/MyMistakes.jsx'));
+const MistakeBook = lazy(() => import('./pages/student/MistakeBook.jsx'));
+const MyNotebook = lazy(() => import('./pages/student/MyNotebook.jsx'));
 const RevisionQueue = lazy(() => import('./pages/student/RevisionQueue.jsx'));
 const MyOrders = lazy(() => import('./pages/student/MyOrders.jsx'));
 const MySubscription = lazy(() => import('./pages/student/MySubscription.jsx'));
+const LmsSubscription = lazy(() => import('./pages/student/LmsSubscription.jsx'));
 const AdminStatsStreak = lazy(() => import('./pages/admin/AdminStatsStreak.jsx'));
 const AdminStatsWallet = lazy(() => import('./pages/admin/AdminStatsWallet.jsx'));
 const AdminStatsRefer = lazy(() => import('./pages/admin/AdminStatsRefer.jsx'));
@@ -192,7 +239,7 @@ function PrepArenaRouteLoader({ children }) {
 }
 
 function RouteLoading() {
-  return <div className="grid min-h-[55vh] place-items-center"><div className="text-center"><div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /><p className="mt-3 text-xs font-semibold text-slate-400">Loading…</p></div></div>;
+  return <div className="grid min-h-[55vh] place-items-center"><LogoLoader size={72} text="" label="Loading your page" /></div>;
 }
 
 
@@ -227,30 +274,20 @@ export default function App() {
       }
     };
 
-    // Print Screen / Copy protection
-    const blockPrintScreen = (e) => {
-      if (e.key === 'PrintScreen') {
-        navigator.clipboard.writeText('');
-        toast.error('Screenshots are disabled for security reasons.');
-      }
-    };
-
     document.addEventListener('contextmenu', blockContextMenu);
     document.addEventListener('keydown', blockShortcuts);
-    document.addEventListener('keyup', blockPrintScreen);
 
     return () => {
       document.removeEventListener('contextmenu', blockContextMenu);
       document.removeEventListener('keydown', blockShortcuts);
-      document.removeEventListener('keyup', blockPrintScreen);
       window.removeEventListener('appinstalled', trackPwaInstall);
     };
   }, []);
 
   return (
     <div className="min-h-full flex flex-col">
-      <ScrollToTop />
       <Suspense fallback={<RouteLoading />}>
+      <ScrollToTop />
       <Routes>
         {/* Admin routes use their own layout (no site navbar) */}
         <Route
@@ -284,8 +321,11 @@ export default function App() {
           <Route path="gamification" element={<AdminGamification />} />
           <Route path="enrollments" element={<AdminEnrollments />} />
           <Route path="sales/subscriptions" element={<AdminSubscriptions />} />
+          <Route path="sales/lms-subscriptions" element={<AdminLmsSubscriptions />} />
+          <Route path="sales/mistake-book-subscriptions" element={<AdminMistakeBookSubscriptions />} />
           <Route path="live-classes" element={<AdminLiveClasses />} />
           <Route path="yt-lectures" element={<AdminYtLectures />} />
+          <Route path="chapter-revision" element={<AdminChapterRevision />} />
           <Route path="tests" element={<AdminTests />} />
           <Route path="tests/reports" element={<AdminTestReports />} />
           <Route
@@ -314,6 +354,8 @@ export default function App() {
           <Route path="doubts" element={<AdminDoubts />} />
           <Route path="marketing/enquiries" element={<AdminEnquiries />} />
           <Route path="marketing/feed" element={<AdminFeed />} />
+          <Route path="marketing/status" element={<AdminStatuses />} />
+          <Route path="marketing/reels" element={<AdminReels />} />
           <Route path="sales/push-notification" element={<AdminPushNotifications />} />
           <Route path="sales/popup" element={<AdminPopups />} />
           <Route path="support/chat" element={<AdminChat />} />
@@ -345,6 +387,12 @@ export default function App() {
         >
           <Route index element={<Navigate to="/student/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
+          <Route path="status" element={<StatusPage />} />
+          <Route path="reels" element={<ReelChannels />} />
+          <Route path="reels/watch" element={<ReelsViewer />} />
+          <Route path="reel-channels/:channelId" element={<ReelChannels />} />
+          <Route path="reels/:reelId" element={<ReelsViewer />} />
+          <Route path="reel-creators/:creatorId" element={<ReelCreator />} />
           <Route path="focus" element={<Suspense fallback={<div className="grid min-h-[520px] place-items-center"><div className="h-11 w-11 animate-spin rounded-full border-4 border-brand-100 border-t-brand-600" /></div>}><Focus /></Suspense>} />
           <Route path="ask-prepiify" element={<AskPrepiify />} />
           <Route path="toppers-pass" element={<ToppersPass />} />
@@ -361,22 +409,29 @@ export default function App() {
           <Route path="test-series/:id" element={<TestSeriesDetail />} />
           <Route path="practice" element={<TestPortal />} />
           <Route path="library" element={<Ebooks />} />
+          <Route path="audiobooks" element={<Audiobooks />} />
+          <Route path="audiobooks/:bookId" element={<Audiobooks />} />
           <Route path="ace-store" element={<AceStore />} />
           <Route path="ace-store/:identifier" element={<AceStoreBook />} />
           <Route path="downloads" element={<Downloads />} />
           <Route path="live-classes" element={<StudentLiveClasses />} />
           <Route path="yt-lectures" element={<YtLectures />} />
+          <Route path="chapter-revision" element={<ChapterRevisionPage />} />
+          <Route path="chapter-revision/:collectionId" element={<ChapterRevisionPage />} />
           <Route path="yt-lectures/:playlistId/:lectureId" element={<YtLectures />} />
           <Route path="flashcards" element={<Flashcards />} />
+          <Route path="lms-subscription" element={<LmsSubscription />} />
+          <Route element={<LmsAccessGate><LmsToolOutlet /></LmsAccessGate>}>
           <Route path="ncert-toolbox" element={<NcertToolbox />} />
           <Route path="dpps" element={<PrepArenaRouteLoader><Dpps /></PrepArenaRouteLoader>} />
           <Route path="dpps/test/:chapterId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
           <Route path="dpps/session/:dppSessionId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
           <Route path="dpps/results/:dppSessionId" element={<PrepArenaRouteLoader><DppExam /></PrepArenaRouteLoader>} />
           <Route path="chapterwise-pyqs" element={<PrepArenaRouteLoader><ChapterwisePyqs /></PrepArenaRouteLoader>} />
-          <Route path="ace-one/self-learn" element={<PrepArenaRouteLoader><SelfLearn /></PrepArenaRouteLoader>} />
           <Route path="ace-one/infinite-practice" element={<PrepArenaRouteLoader><InfinitePractice /></PrepArenaRouteLoader>} />
           <Route path="ace-one/infinite-practice/session/:sessionId" element={<PrepArenaRouteLoader><InfinitePractice /></PrepArenaRouteLoader>} />
+          </Route>
+          <Route path="ace-one/self-learn" element={<PrepArenaRouteLoader><SelfLearn /></PrepArenaRouteLoader>} />
           <Route path="boosters" element={<Boosters />} />
           <Route path="streak" element={<Streak />} />
           <Route path="wallet" element={<CoinsWallet />} />
@@ -386,9 +441,14 @@ export default function App() {
           <Route path="saved-questions" element={<SavedQuestions />} />
           <Route path="reported-questions" element={<ReportedQuestions />} />
           <Route path="my-mistakes" element={<MyMistakes />} />
+          <Route path="mistake-book/*" element={<MistakeBook />} />
+          <Route path="my-notebook" element={<MyNotebook />} />
+          <Route path="my-notebook/:notebookId" element={<MyNotebook />} />
+          <Route path="mistake-book-subscription" element={<MistakeBookSubscriptionPage />} />
           <Route path="revision-queue" element={<RevisionQueue />} />
           <Route path="orders" element={<MyOrders />} />
           <Route path="my-subscription" element={<MySubscription />} />
+          <Route path="app-feature" element={<AppFeature />} />
           <Route path="feed" element={<StudentFeed />} />
           <Route path="contact" element={<StudentContact />} />
           <Route path="privacy-policy" element={<StudentPrivacyPolicy />} />
@@ -449,11 +509,17 @@ export default function App() {
                   <Route path="/power-courses" element={<Navigate to="/power-batch" replace />} />
                   <Route path="/power-courses/:courseId" element={<PowerBatchPublicRedirect />} />
                   <Route path="/login" element={<Login />} />
+                  <Route path="/subscription" element={<LmsSubscription />} />
+                  <Route path="/ncert-toolbox" element={<LearningToolPreview feature="ncert" categoryEndpoint="/api/categories" continueUrl="/student/ncert-toolbox" />} />
+                  <Route path="/dpps" element={<LearningToolPreview feature="dpps" categoryEndpoint="/api/categories" continueUrl="/student/dpps" />} />
+                  <Route path="/chapterwise-pyqs" element={<LearningToolPreview feature="pyq" categoryEndpoint="/api/categories" continueUrl="/student/chapterwise-pyqs" />} />
+                  <Route path="/infinite-practice" element={<LearningToolPreview feature="infinite" categoryEndpoint="/api/categories" continueUrl="/student/ace-one/infinite-practice" />} />
                   <Route path="/register" element={<Register />} />
                   <Route path="/forgot-password" element={<ForgotPassword />} />
                   <Route path="/reset-password" element={<ResetPassword />} />
                   <Route path="/results" element={<Results />} />
                   <Route path="/about" element={<About />} />
+                  <Route path="/app-feature" element={<AppFeature />} />
                   <Route path="/contact" element={<Contact />} />
                   <Route path="/feed" element={<Feed />} />
                   <Route path="/terms" element={<TermsAndConditions />} />
@@ -483,6 +549,7 @@ export default function App() {
           }
         />
       </Routes>
+      <PromoPopup />
       </Suspense>
     </div>
   );

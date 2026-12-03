@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Atom, Mail, Phone, MapPin, Youtube, Instagram, Facebook, ArrowRight, Zap, Loader2 } from 'lucide-react';
 import api from '../api/client.js';
 import toast from 'react-hot-toast';
+import BrandLogo from './BrandLogo.jsx';
 
 // Custom brand icons not available in lucide-react or requiring specific branding (like X)
 const XIcon = ({ size = 16, ...props }) => (
@@ -83,7 +84,7 @@ export default function Footer() {
         {/* Brand */}
         <div className="lg:col-span-2">
           <Link to="/" className="flex items-center mb-4">
-            <img src="/logo-light.png" alt="Ace2Examz Logo" className="h-11 w-auto object-contain" />
+            <BrandLogo dark className="h-11 w-auto object-contain" />
           </Link>
           <p className="text-sm text-slate-400 leading-relaxed max-w-sm">
             India's most trusted Chemistry Platform for CBSE, JEE, NEET and more. Taught by expert faculty.
@@ -121,7 +122,7 @@ export default function Footer() {
         <div>
           <h4 className="text-white font-bold mb-4 text-sm uppercase tracking-wider">Exams</h4>
           <ul className="space-y-2.5 text-sm">
-            {(categories.length > 0 ? categories : [{ name: 'CBSE' }, { name: 'JEE' }, { name: 'NEET' }]).slice(0, 5).map(cat => {
+            {categories.slice(0, 5).map(cat => {
               const name = cat.name || cat;
               return (
                 <li key={name}>
@@ -212,7 +213,7 @@ export default function Footer() {
             © {new Date().getFullYear()} Ace2Examz. All rights reserved.
           </div>
           <div className="text-xs text-slate-500">
-            Made with ❤️ for Chemistry students across India
+            Made with ❤️ for Bharat
           </div>
         </div>
       </div>

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import api from '../../api/client.js';
-import { Bell, Send, Loader2, Users, User, Info, X, Clock, Trash2, RefreshCw, Eye, Sparkles, History, GraduationCap, Flame, Film, ListChecks, Sigma, FlaskConical, BrainCircuit, Layers3 } from 'lucide-react';
+import { Bell, Send, Loader2, Users, User, Info, X, Clock, Trash2, RefreshCw, Eye, Sparkles, History, GraduationCap, Flame, Film, ListChecks, Sigma, FlaskConical, BrainCircuit, Layers3, Crown, BookMarked } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const PROGRAMME_AUDIENCES = [
@@ -10,7 +10,10 @@ const PROGRAMME_AUDIENCES = [
   { value: 'vedic_math', label: 'Vedic Math', Icon: Sigma, tone: 'text-amber-700 bg-amber-50 border-amber-200' },
   { value: 'chem_lab', label: 'Chem Lab', Icon: FlaskConical, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
   { value: 'ai_classroom', label: 'AI Classroom Students', Icon: BrainCircuit, tone: 'text-cyan-700 bg-cyan-50 border-cyan-200' },
+  { value: 'ace_premium', label: 'Ace Premium', Icon: Crown, tone: 'text-indigo-700 bg-indigo-50 border-indigo-200' },
+  { value: 'ace2rewise', label: 'Ace2Rewise Mistake Subscription', Icon: BookMarked, tone: 'text-purple-700 bg-purple-50 border-purple-200' },
 ];
+const SUBSCRIPTION_LINKS = { ace_premium: '/student/lms-subscription', ace2rewise: '/student/mistake-book-subscription' };
 const audienceLabel = (value) => PROGRAMME_AUDIENCES.find((item) => item.value === value)?.label || 'Programme Students';
 
 export default function AdminPushNotifications() {
@@ -307,7 +310,7 @@ export default function AdminPushNotifications() {
               <div className="grid gap-2 sm:grid-cols-2">
                 {PROGRAMME_AUDIENCES.map(({ value, label, Icon, tone }) => {
                   const selected = form.targetAudience === value;
-                  return <button key={value} type="button" onClick={() => setForm((p) => ({ ...p, targetAudience: value }))} className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-xs font-black transition ${selected ? `${tone} ring-2 ring-brand-200` : 'border-slate-200 bg-white text-slate-600 hover:border-brand-200 hover:bg-white'}`}><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${selected ? 'bg-white/70' : 'bg-slate-50'}`}><Icon size={16} /></span>{label}{selected && <span className="ml-auto text-brand-600">✓</span>}</button>;
+                  return <button key={value} type="button" aria-pressed={selected} aria-label={label} onClick={() => setForm((p) => ({ ...p, targetAudience: value, link: !p.link || Object.values(SUBSCRIPTION_LINKS).includes(p.link) ? SUBSCRIPTION_LINKS[value] || '' : p.link }))} className={`flex items-center gap-2.5 rounded-xl border px-3 py-3 text-left text-xs font-black transition ${selected ? `${tone} ring-2 ring-brand-200` : 'border-slate-200 bg-white text-slate-600 hover:border-brand-200 hover:bg-white'}`}><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${selected ? 'bg-white/70' : 'bg-slate-50'}`}><Icon size={16} /></span>{label}{selected && <span className="ml-auto text-brand-600">✓</span>}</button>;
                 })}
               </div>
             </div>
@@ -406,6 +409,10 @@ export default function AdminPushNotifications() {
                 placeholder="e.g. /courses or /live/xxxx"
                 className="input"
               />
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => setForm(previous => ({ ...previous, link: SUBSCRIPTION_LINKS.ace_premium }))} className="rounded-lg bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700">Link to Ace Premium</button>
+                <button type="button" onClick={() => setForm(previous => ({ ...previous, link: SUBSCRIPTION_LINKS.ace2rewise }))} className="rounded-lg bg-purple-50 px-2 py-1 text-[10px] font-bold text-purple-700">Link to Ace2Rewise</button>
+              </div>
             </div>
           </div>
 

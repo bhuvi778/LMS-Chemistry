@@ -99,6 +99,7 @@ function keepCriticalScriptsOutOfRocketLoader() {
 
 export default defineConfig({
   plugins: [react(), keepCriticalScriptsOutOfRocketLoader(), pruneExpiredBuildAssets(), versionPwaWorker(), readableDist()],
+  worker: { format: 'es' },
   build: {
     // A browser tab can request a lazy chunk from the previous release after a
     // deploy. Retain hashed files temporarily instead of breaking that session.

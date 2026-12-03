@@ -1,3 +1,4 @@
+import { whatsappPurchaseHooks } from '../services/whatsappPurchaseHooks.js';
 import mongoose from 'mongoose';
 
 const addressSchema = new mongoose.Schema(
@@ -55,5 +56,7 @@ const storeOrderSchema = new mongoose.Schema(
 
 storeOrderSchema.index({ student: 1, book: 1 }, { unique: true });
 storeOrderSchema.index({ createdAt: -1 });
+
+whatsappPurchaseHooks(storeOrderSchema, { statusField: 'paymentStatus', paidValues: ['paid', 'cod_pending', 'cod_collected'] });
 
 export default mongoose.model('StoreOrder', storeOrderSchema);

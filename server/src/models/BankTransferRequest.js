@@ -1,3 +1,4 @@
+import { whatsappPurchaseHooks } from '../services/whatsappPurchaseHooks.js';
 import mongoose from 'mongoose';
 
 const bankTransferRequestSchema = new mongoose.Schema(
@@ -41,5 +42,7 @@ const bankTransferRequestSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+whatsappPurchaseHooks(bankTransferRequestSchema, { paidValues: ['confirmed'], amountField: 'totalAmount' });
 
 export default mongoose.model('BankTransferRequest', bankTransferRequestSchema);

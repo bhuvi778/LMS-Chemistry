@@ -1,8 +1,10 @@
+import BrandLogo from '../components/BrandLogo.jsx';
 import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
 import { Mail, Lock, Loader2, ArrowLeft, ShieldCheck } from 'lucide-react';
+import TurnstileWidget, { useTurnstile } from '../components/TurnstileWidget.jsx';
 
 export default function ForgotPassword() {
   const { forgotPassword, resetPassword, loading } = useAuth();
@@ -14,6 +16,7 @@ export default function ForgotPassword() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [resendTimer, setResendTimer] = useState(0);
+  const verification = useTurnstile();
 
   useEffect(() => {
     let interval;
@@ -28,13 +31,16 @@ export default function ForgotPassword() {
   const handleSendOtp = async (e) => {
     if (e) e.preventDefault();
     if (!email) return toast.error('Please enter your email');
+    if (!verification.canSubmit) return toast.error('Please complete the security verification.');
     try {
-      await forgotPassword(email);
+      await forgotPassword(email, verification.token);
       toast.success('Password reset OTP sent to your email');
       setStep(2);
       setResendTimer(60); // Start 60 second cooldown
     } catch (err) {
       toast.error(err.message);
+    } finally {
+      verification.reset();
     }
   };
 
@@ -64,8 +70,7 @@ export default function ForgotPassword() {
       <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12">
         <div className="max-w-md">
           <div className="flex items-center gap-3 mb-6">
-            <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-            <span className="text-xl font-bold font-display tracking-tight text-white">Ace2Examz</span>
+            <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
           </div>
           <h2 className="font-display text-4xl font-extrabold leading-tight">
             Security & Account Recovery
@@ -104,7 +109,8 @@ export default function ForgotPassword() {
                 </div>
               </div>
 
-              <button disabled={loading} className="btn-primary w-full mt-6 justify-center">
+              <TurnstileWidget verification={verification} action="forgot_password" />
+              <button disabled={loading || !verification.canSubmit} className="btn-primary w-full mt-6 justify-center">
                 {loading && <Loader2 className="animate-spin" size={16} />}
                 Send Reset OTP
               </button>
@@ -178,6 +184,7 @@ export default function ForgotPassword() {
                 ) : (
                   <button
                     type="button"
+                    disabled={loading || !verification.canSubmit}
                     onClick={() => handleSendOtp()}
                     className="text-xs font-bold text-brand-600 hover:text-brand-700 hover:underline"
                   >
@@ -185,6 +192,8 @@ export default function ForgotPassword() {
                   </button>
                 )}
               </div>
+
+              {resendTimer === 0 && <TurnstileWidget verification={verification} action="forgot_password" />}
 
               <button
                 type="button"

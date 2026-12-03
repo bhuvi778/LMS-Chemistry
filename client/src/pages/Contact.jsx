@@ -2,26 +2,30 @@ import { useState } from 'react';
 import api from '../api/client.js';
 import toast from 'react-hot-toast';
 import { Mail, Phone, MapPin, Send, Loader2, MessageSquare, Shield } from 'lucide-react';
+import TurnstileWidget, { useTurnstile } from '../components/TurnstileWidget.jsx';
 
 export default function Contact() {
   const [form, setForm] = useState({ name: '', email: '', phone: '', subject: '', message: '' });
   const [loading, setLoading] = useState(false);
+  const verification = useTurnstile();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!verification.canSubmit) return toast.error('Please complete the security verification.');
     if (!form.name || !form.email || !form.message) {
       toast.error('Please fill in name, email and message');
       return;
     }
     setLoading(true);
     try {
-      await api.post('/enquiries', form);
+      await api.post('/enquiries', { ...form, turnstileToken: verification.token });
       toast.success('Your message has been submitted. We will get back to you soon!');
       setForm({ name: '', email: '', phone: '', subject: '', message: '' });
     } catch (err) {
       toast.error(err.response?.data?.message || err.message || 'Submission failed');
     } finally {
       setLoading(false);
+      verification.reset();
     }
   };
 
@@ -167,9 +171,10 @@ export default function Contact() {
                 />
               </div>
 
+              <TurnstileWidget verification={verification} action="contact" />
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !verification.canSubmit}
                 className="btn-primary w-full justify-center py-3 text-sm font-bold shadow-md"
               >
                 {loading ? (

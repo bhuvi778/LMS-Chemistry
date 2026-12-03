@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../api/client.js';
 import { Trophy } from 'lucide-react';
+import TopperCard from '../components/TopperCard.jsx';
 
 export default function Results() {
   const [toppers, setToppers] = useState([]);
@@ -47,23 +48,7 @@ export default function Results() {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
             {list.map((t) => (
-              <div key={t._id} className="card overflow-hidden">
-                <div className="relative h-48 bg-gradient-brand">
-                  {t.image && (
-                    <img src={t.image} alt={t.title} className="w-full h-full object-cover" />
-                  )}
-                  <div className="absolute top-3 left-3 chip bg-white/95 text-amber-700">
-                    <Trophy size={12} /> {t.rank}
-                  </div>
-                  <div className="absolute bottom-3 right-3 chip bg-slate-900/80 text-white">
-                    {t.exam} {t.year}
-                  </div>
-                </div>
-                <div className="p-4">
-                  <div className="font-bold text-lg">{t.title}</div>
-                  <p className="text-sm text-slate-500 mt-1">{t.description}</p>
-                </div>
-              </div>
+              <TopperCard key={t._id} topper={t} />
             ))}
             {list.length === 0 && (
               <div className="col-span-full text-center text-slate-500 py-14">

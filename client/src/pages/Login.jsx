@@ -1,20 +1,12 @@
+import BrandLogo from '../components/BrandLogo.jsx';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
 import { Atom, Mail, Lock, Loader2, ShieldCheck, X } from 'lucide-react';
 import GoogleLoginButton from '../components/GoogleLoginButton.jsx';
-
-// Pages where it doesn't make sense to return after login.
-const UNSAFE_REDIRECTS = ['/login', '/register', '/logout', ''];
-
-function safeRedirect(from, role) {
-  if (typeof from === 'string' && from && !UNSAFE_REDIRECTS.includes(from)) {
-    if (from.startsWith('/admin') && role !== 'admin') return '/student/dashboard';
-    return from;
-  }
-  return role === 'admin' ? '/admin' : '/student/dashboard';
-}
+import { safeAuthRedirect as safeRedirect } from '../utils/authRedirect.js';
+import TurnstileWidget, { useTurnstile } from '../components/TurnstileWidget.jsx';
 
 export default function Login() {
   const {
@@ -29,11 +21,12 @@ export default function Login() {
   const [emailOtp, setEmailOtp] = useState('');
   const [loginMethod, setLoginMethod] = useState('password'); // 'password' or 'otp'
   const [channel, setChannel] = useState('whatsapp'); // 'sms' or 'whatsapp'
-  const [timer, setTimer] = useState(30);
+  const [timer, setTimer] = useState(60);
+  const verification = useTurnstile();
 
   useEffect(() => {
     if (pendingOtpLogin) {
-      setTimer(30);
+      setTimer(pendingOtpLogin.method === 'phone' ? 60 : 30);
     }
   }, [pendingOtpLogin]);
 
@@ -65,9 +58,10 @@ export default function Login() {
 
   const submit = async (e) => {
     e.preventDefault();
+    if (!verification.canSubmit) return toast.error('Please complete the security verification.');
     if (loginMethod === 'otp') {
       try {
-        await requestOtpLogin(form.email, channel);
+        await requestOtpLogin(form.email, channel, verification.token);
         if (/^\+?\d+$/.test(form.email.trim())) {
           toast.success('Login OTP sent via WhatsApp');
         } else {
@@ -75,10 +69,12 @@ export default function Login() {
         }
       } catch (err) {
         toast.error(err.message);
+      } finally {
+        verification.reset();
       }
     } else {
       try {
-        const result = await login(form.email, form.password);
+        const result = await login(form.email, form.password, verification.token);
         if (result?.requiresVerification) {
           toast.success('Verification code sent to your email');
         } else if (result?.requires2FA) {
@@ -92,6 +88,8 @@ export default function Login() {
         }
       } catch (err) {
         toast.error(err.message);
+      } finally {
+        verification.reset();
       }
     }
   };
@@ -154,8 +152,7 @@ export default function Login() {
         <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12">
           <div className="max-w-md">
             <div className="flex items-center gap-3 mb-6">
-              <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-              <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+              <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
             </div>
             <h2 className="font-display text-4xl font-extrabold leading-tight">
               Verification Required
@@ -226,8 +223,7 @@ export default function Login() {
         <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12">
           <div className="max-w-md">
             <div className="flex items-center gap-3 mb-6">
-              <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-              <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+              <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
             </div>
             <h2 className="font-display text-4xl font-extrabold leading-tight">
               Sign in with OTP
@@ -270,14 +266,16 @@ export default function Login() {
               </span>
               <button
                 type="button"
-                disabled={timer > 0 || loading}
+                disabled={timer > 0 || loading || !verification.canSubmit}
                 onClick={async () => {
                   try {
-                    await requestOtpLogin(targetVal, pendingOtpLogin.method === 'phone' ? 'whatsapp' : 'email');
-                    setTimer(30);
+                    await requestOtpLogin(targetVal, pendingOtpLogin.method === 'phone' ? 'whatsapp' : 'email', verification.token);
+                    setTimer(pendingOtpLogin.method === 'phone' ? 60 : 30);
                     toast.success('OTP resent successfully');
                   } catch (err) {
                     toast.error(err.message);
+                  } finally {
+                    verification.reset();
                   }
                 }}
                 className={`font-semibold text-brand-600 ${timer > 0 ? 'opacity-50 cursor-not-allowed' : 'hover:text-brand-700 hover:underline'}`}
@@ -285,6 +283,7 @@ export default function Login() {
                 Resend OTP
               </button>
             </div>
+            <TurnstileWidget verification={verification} action="login" />
 
             <button disabled={loading} className="btn-primary w-full mt-6 justify-center">
               {loading && <Loader2 className="animate-spin" size={16} />}
@@ -310,8 +309,7 @@ export default function Login() {
         <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12">
           <div className="max-w-md">
             <div className="flex items-center gap-3 mb-6">
-              <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-              <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+              <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
             </div>
             <h2 className="font-display text-4xl font-extrabold leading-tight">
               Two-Factor Authentication
@@ -371,8 +369,7 @@ export default function Login() {
       <div className="hidden lg:flex relative items-center justify-center bg-gradient-brand text-white p-12">
         <div className="max-w-md">
           <div className="flex items-center gap-3 mb-6">
-            <img src="/Ace2exam_white (1).png" alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
-            <span className="font-display font-extrabold text-2xl">Ace2Examz</span>
+            <BrandLogo dark alt="Ace2Examz Logo" className="h-10 w-auto object-contain" />
           </div>
           <h2 className="font-display text-4xl font-extrabold leading-tight">
             Welcome back to India's #1 Chemistry Platform
@@ -459,7 +456,8 @@ export default function Login() {
             </button>
           </div>
 
-          <button disabled={loading} className="btn-primary w-full mt-6 justify-center">
+          <TurnstileWidget verification={verification} action="login" />
+          <button disabled={loading || !verification.canSubmit} className="btn-primary w-full mt-6 justify-center">
             {loading && <Loader2 className="animate-spin" size={16} />}
             {loginMethod === 'otp' ? 'Send Login OTP' : 'Sign in'}
           </button>
@@ -473,11 +471,11 @@ export default function Login() {
             </div>
           </div>
 
-          <GoogleLoginButton onSuccess={(u) => nav(safeRedirect(loc.state?.from, u.role), { replace: true })} />
+          <GoogleLoginButton verification={verification} onSuccess={(u) => nav(safeRedirect(loc.state?.from, u.role), { replace: true })} />
 
           <p className="text-sm text-slate-500 mt-5 text-center">
             Don't have an account?{' '}
-            <Link to="/register" className="text-brand-700 font-semibold">
+            <Link to="/register" state={{ from: loc.state?.from }} className="text-brand-700 font-semibold">
               Create one
             </Link>
           </p>

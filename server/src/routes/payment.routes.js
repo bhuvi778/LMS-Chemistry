@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { protect, adminOnly, softAuth } from '../middleware/auth.js';
 import { requirePaymentReadyProfile } from '../utils/profileCompletion.js';
+import { reportPaymentFailure } from '../controllers/whatsappPayment.controller.js';
 import {
   createOrder,
   verifyPayment,
@@ -33,6 +34,7 @@ router.post('/razorpay/webhook', handleRazorpaySubscriptionWebhook);
 // Student/payment routes
 router.post('/create-order', protect, requirePaymentReadyProfile, createOrder);
 router.post('/verify', protect, verifyPayment);
+router.post('/report-failure', protect, reportPaymentFailure);
 router.post('/vod-subscription/create', protect, requirePaymentReadyProfile, createVodSubscription);
 router.post('/vod-subscription/verify', protect, verifyVodSubscription);
 router.get('/vod-subscription/config/status', protect, adminOnly, getVodSubscriptionConfigStatus);

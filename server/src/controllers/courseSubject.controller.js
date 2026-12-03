@@ -1,6 +1,7 @@
 import asyncHandler from 'express-async-handler';
 import CourseSubject from '../models/CourseSubject.js';
 import Enrollment from '../models/Enrollment.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 import Course from '../models/Course.js';
 
 // Free preview: first N items per content type shown to non-enrolled users
@@ -80,7 +81,7 @@ export const getSubjects = asyncHandler(async (req, res) => {
         course: courseId,
         paymentStatus: 'paid',
       });
-      isEnrolled = enroll && (!enroll.validUntil || new Date() <= new Date(enroll.validUntil));
+      isEnrolled = isEnrollmentActive(enroll);
     }
   }
 

@@ -1,0 +1,21 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { protect, adminOnly, softAuth } from '../middleware/auth.js';
+import { requirePaymentReadyProfile } from '../utils/profileCompletion.js';
+import { createLmsOrder, listLmsMemberships, lmsPlans, myLmsSubscription, startLmsTrial, updateLmsPlans, verifyLmsPayment } from '../controllers/lmsSubscription.controller.js';
+import { manualPremiumStatus, grantManualPremium, revokeManualPremium } from '../controllers/lmsManual.controller.js';
+
+const router = Router();
+const paymentLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, keyGenerator: (req) => String(req.user._id), standardHeaders: true, legacyHeaders: false });
+router.get('/plans', softAuth, lmsPlans);
+router.use(protect);
+router.get('/me', myLmsSubscription);
+router.post('/trial', startLmsTrial);
+router.post('/create-order', paymentLimit, requirePaymentReadyProfile, createLmsOrder);
+router.post('/verify', paymentLimit, verifyLmsPayment);
+router.get('/admin/members', adminOnly, listLmsMemberships);
+router.put('/admin/plans', adminOnly, updateLmsPlans);
+router.get('/admin/students/:id', adminOnly, manualPremiumStatus);
+router.post('/admin/students/:id/grants', adminOnly, grantManualPremium);
+router.delete('/admin/students/:id/grants/:grantId', adminOnly, revokeManualPremium);
+export default router;

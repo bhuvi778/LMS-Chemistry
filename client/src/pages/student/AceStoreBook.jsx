@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import api from '../../api/client.js';
 import { useAuth } from '../../context/AuthContext.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../../utils/razorpay.js';
 import { getCheckoutPricing } from '../../utils/pricing.js';
 import toast from 'react-hot-toast';
 
@@ -212,7 +212,8 @@ export default function AceStoreBook() {
           } finally { setBusy(false); }
         },
       });
-      gateway.on('payment.failed', () => { toast.error('Payment failed. You can try again.'); setBusy(false); });
+      gateway.on('payment.failed', (response) => {
+          reportRazorpayFailure(response); toast.error('Payment failed. You can try again.'); setBusy(false); });
       gateway.open();
     } catch (error) {
       toast.error(error.message || 'Could not start checkout');

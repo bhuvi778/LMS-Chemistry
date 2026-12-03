@@ -7,6 +7,12 @@ import SkillSectionEnrollment from '../models/SkillSectionEnrollment.js';
 import TestSeriesEnrollment from '../models/TestSeriesEnrollment.js';
 import User from '../models/User.js';
 import VodSubscription from '../models/VodSubscription.js';
+import LmsMembership from '../models/LmsMembership.js';
+import MistakeBookGrant from '../models/MistakeBookGrant.js';
+import MistakeBookManualGrant from '../models/MistakeBookManualGrant.js';
+import MistakeBookTrial from '../models/MistakeBookTrial.js';
+import { getLmsAccess } from './lmsAccess.service.js';
+import { getMistakeBookAccess } from './mistakeBook.service.js';
 
 export const NOTIFICATION_AUDIENCES = [
   'power_batch',
@@ -15,6 +21,8 @@ export const NOTIFICATION_AUDIENCES = [
   'vedic_math',
   'chem_lab',
   'ai_classroom',
+  'ace_premium',
+  'ace2rewise',
 ];
 
 const validAccess = (now) => ({
@@ -56,8 +64,42 @@ const skillStudents = async (courseType, now) => {
   ]);
 };
 
+const premiumCandidates = async now => {
+  const [members, included] = await Promise.all([
+    LmsMembership.find({ $or: [
+      { paidUntil: { $gt: now } }, { trialEndsAt: { $gt: now } },
+      { manualGrants: { $elemMatch: { revokedAt: null, startsAt: { $lte: now }, endsAt: { $gt: now } } } },
+    ] }).select('student').lean(),
+    enrolledInCourses({ 'acePremium.enabled': true }, now),
+  ]);
+  return uniqueIds([...idsFrom(members, 'student'), ...included]);
+};
+
+// Reuse the entitlement services so paused courses, expired VOD access, revoked
+// grants and exhausted mistake quotas have the same rules as the student panel.
+const studentsWithAccess = async (ids, check) => {
+  const students = await User.find({ _id: { $in: uniqueIds(ids) }, role: 'student', isActive: { $ne: false } }).select('_id role category').lean();
+  const recipients = [];
+  for (let offset = 0; offset < students.length; offset += 10) {
+    const rows = await Promise.all(students.slice(offset, offset + 10).map(async user => await check(user) ? user._id : null));
+    recipients.push(...rows.filter(Boolean));
+  }
+  return recipients;
+};
+
 export const resolveProgrammeAudience = async (audience, now = new Date()) => {
   if (!NOTIFICATION_AUDIENCES.includes(audience)) return [];
+
+  if (audience === 'ace_premium') return studentsWithAccess(await premiumCandidates(now), async user => (await getLmsAccess(user, now)).accessActive);
+  if (audience === 'ace2rewise') {
+    const [paid, manual, trials, included, premium] = await Promise.all([
+      MistakeBookGrant.find({ endsAt: { $gt: now } }).select('student').lean(),
+      MistakeBookManualGrant.find({ endsAt: { $gt: now }, revokedAt: null }).select('student').lean(),
+      MistakeBookTrial.find({ $or: [{ endsAt: null }, { endsAt: { $gt: now } }] }).select('student').lean(),
+      enrolledInCourses({ 'mistakeBook.enabled': true }, now), premiumCandidates(now),
+    ]);
+    return studentsWithAccess([...idsFrom(paid, 'student'), ...idsFrom(manual, 'student'), ...idsFrom(trials, 'student'), ...included, ...premium], async user => (await getMistakeBookAccess(user, now)).canCreate);
+  }
 
   if (audience === 'power_batch') return enrolledInCourses({ isPowerCourse: true }, now);
   if (audience === 'test_series') {

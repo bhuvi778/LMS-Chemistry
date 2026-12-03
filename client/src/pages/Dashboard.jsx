@@ -2,14 +2,21 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import api from '../api/client.js';
+import SubscriptionShortcuts from '../components/SubscriptionShortcuts.jsx';
+import StudentCategoryPicker from '../components/StudentCategoryPicker.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
 import { playAnswerSound } from '../utils/audio.js';
+import HomeSignature from '../components/HomeSignature.jsx';
+import StatusModule from '../components/status/StatusModule.jsx';
+import DashboardReels from '../components/reels/DashboardReels.jsx';
+import ChapterRevision from '../components/ChapterRevision.jsx';
+import '../components/StudentMobileNav.css';
 import {
   BookOpen, GraduationCap, Coins, Flame, Video, ExternalLink,
   Calendar, Clock, ArrowRight, Play, ChevronRight, Bell, Zap,
   TrendingUp, Users, Award, Target, CheckCircle, FileText, ListTodo, ClipboardList,
-  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu, Microscope, BrainCircuit, Sparkles
+  X, Loader2, ChevronLeft, RotateCcw, Flag, Footprints, Rocket, Menu, Microscope, BrainCircuit, Sparkles, Rss, MessageSquare
 } from 'lucide-react';
 
 const DAILY_REVIEW_DELAY_MS = 15000;
@@ -116,12 +123,16 @@ export default function Dashboard() {
       .then(r => setSkillCourses(r.data || []))
       .catch(() => setSkillCourses([]));
     api.get('/admin/live-classes/all').then(r => setLiveClasses(r.data)).catch(() => {});
-    api.get('/exam-countdown/active').then(r => setCountdowns(r.data || [])).catch(() => {});
+
     api.get('/power-courses/daily-targets').then(r => setDailyTargets(r.data || [])).catch(() => {});
     loadPracticeTargets();
     loadDailyPracticeProgress();
     loadNotifications();
   }, []);
+
+  useEffect(() => {
+    api.get('/exam-countdown/active').then(({ data }) => setCountdowns(data || [])).catch(() => setCountdowns([]));
+  }, [user?.category]);
 
   useEffect(() => {
     const refreshTimer = setInterval(loadPracticeTargets, 60 * 1000);
@@ -197,6 +208,7 @@ export default function Dashboard() {
   const quickLinks = [
     { to: '/student/focus', label: 'Pomodoro', icon: Clock, color: 'from-indigo-500 to-violet-600', desc: 'Start a focused study session' },
     { to: '/student/courses', label: 'My Courses', icon: BookOpen, color: 'from-brand-500 to-indigo-600', desc: 'Continue learning' },
+    { to: '/student/my-notebook', label: 'My Notebook', icon: BookOpen, color: 'from-violet-500 to-indigo-600', desc: 'Write notes & collect questions' },
     { to: '/student/power-batch', label: 'Power Batch', icon: Rocket, color: 'from-fuchsia-500 to-purple-600', desc: `${powerBatchEnrollments.length} enrolled` },
     { to: '/student/vod-batch', label: 'VOD Batch', icon: Video, color: 'from-indigo-600 to-violet-700', desc: `${vodBatchEnrollments.length} enrolled` },
     { to: '/student/test-series', label: 'Test Series', icon: ClipboardList, color: 'from-emerald-500 to-teal-600', desc: `${testSeriesEnrollments.length} enrolled` },
@@ -204,7 +216,6 @@ export default function Dashboard() {
     { to: '/student/streak', label: 'Daily Streak', icon: Flame, color: 'from-amber-500 to-orange-600', desc: 'Maintain your streak' },
     { to: '/student/wallet', label: 'Ace Coins', icon: Coins, color: 'from-yellow-400 to-amber-500', desc: 'Earn & redeem rewards' },
     { to: '/student/refer', label: 'Refer & Earn', icon: Users, color: 'from-rose-500 to-pink-600', desc: 'Invite friends for coins' },
-    { to: '/student/library', label: 'E-Library', icon: GraduationCap, color: 'from-blue-500 to-cyan-600', desc: 'Books & resources' },
     { to: '/student/ace-skills/ai-classroom', label: 'AI Classroom', icon: Sparkles, color: 'from-cyan-500 via-blue-600 to-violet-600', desc: 'GenZ AI learning paths' },
     ...[
       { type: 'chem_labs', slug: 'chem-labs', label: 'Chem Labs', icon: Microscope, color: 'from-cyan-600 to-teal-600' },
@@ -219,6 +230,9 @@ export default function Dashboard() {
         desc: enrolledSkill ? `${enrolledSkill.summary?.progressPercentage || 0}% completed` : 'Explore & enroll',
       };
     }),
+    { to: '/student/app-feature', label: 'App Feature', icon: Video, color: 'from-rose-500 to-orange-500', desc: 'Explore app walkthroughs' },
+    { to: '/student/feed', label: 'Feed', icon: Rss, color: 'from-teal-500 to-emerald-600', desc: 'Updates from your learning community' },
+    { to: '/student/ask-prepiify', label: 'Prepiify AI', icon: MessageSquare, color: 'from-blue-500 to-violet-600', desc: 'Ask your AI study assistant' },
   ];
 
   const allLive = [...(liveClasses.ongoing || []), ...(liveClasses.upcoming || [])].slice(0, 3);
@@ -507,6 +521,7 @@ export default function Dashboard() {
             <h1 className="font-display text-2xl font-extrabold leading-tight sm:text-3xl">
               {user?.name?.split(' ')[0] || 'Student'} Dashboard
             </h1>
+            <StudentCategoryPicker />
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <div className="inline-flex items-center gap-2 rounded-xl border border-white/20 bg-white/15 px-3 py-2 text-xs font-black shadow-sm">
                 <Flame size={15} className="text-amber-300" /> {user?.streak || 0} Day Streak
@@ -527,6 +542,10 @@ export default function Dashboard() {
           </Link>
         </div>
       </div>
+
+      <StatusModule compact />
+
+      <SubscriptionShortcuts />
 
       {/* Today Overview */}
       <div className="grid grid-cols-2 gap-2 sm:gap-3 xl:grid-cols-4">
@@ -580,11 +599,11 @@ export default function Dashboard() {
               return (
                 <div key={c._id} className="border border-slate-100 rounded-2xl p-4 bg-slate-50/20 flex flex-col justify-between hover:shadow-md transition-shadow">
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="font-extrabold text-slate-800 text-xs truncate flex items-center gap-1.5">
+                    <span className="font-extrabold text-slate-800 text-xs min-w-0 flex-1 truncate flex items-center gap-1.5">
                       <i className={`fas ${c.icon} text-slate-500`}></i>
                       {c.examName}
                     </span>
-                    <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">{c.category}</span>
+                    <span className="max-w-[45%] shrink-0 truncate text-[8px] font-black text-slate-400 uppercase tracking-widest" title={c.category}>{c.category}</span>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5 mb-2">
                     {[
@@ -1389,37 +1408,41 @@ export default function Dashboard() {
         <div className="mb-4 flex items-center justify-between">
           <h2 className="font-display text-lg font-extrabold text-slate-800">Performance Summary</h2>
         </div>
-        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="grid grid-cols-4 gap-2 sm:gap-4" aria-label="Performance summary">
           {stats.map((s, i) => (
-            <div key={i} className="rounded-2xl border border-slate-100 bg-white p-5 shadow-sm transition-all duration-200 hover:shadow-md">
-              <div className={`mb-3 flex h-10 w-10 items-center justify-center rounded-xl ${s.bg} ${s.text}`}>
-                <s.icon size={20} />
+            <div key={i} className="min-w-0 rounded-2xl border border-slate-100 bg-white p-2.5 shadow-sm transition-all duration-200 hover:shadow-md sm:p-5">
+              <div className={`mb-2 flex h-8 w-8 items-center justify-center rounded-xl sm:mb-3 sm:h-10 sm:w-10 ${s.bg} ${s.text}`}>
+                <s.icon size={18} />
               </div>
-              <div className="truncate font-display text-xl font-extrabold text-slate-800 sm:text-2xl">{s.value}</div>
-              <div className="mt-1 truncate text-xs font-semibold text-slate-400">{s.label}</div>
+              <div className="break-words font-display text-lg font-extrabold text-slate-800 sm:text-2xl">{s.value}</div>
+              <div className="mt-1 text-[10px] font-semibold leading-snug text-slate-500 sm:text-xs">{s.label}</div>
             </div>
           ))}
         </div>
       </div>
+
+      <DashboardReels />
+
+      <ChapterRevision />
 
       {/* Quick Links */}
       <div>
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-display font-extrabold text-slate-800 text-lg">Quick Access</h2>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div className="dashboard-quick-grid" aria-label="Quick Access shortcuts">
           {quickLinks.map((q, i) => (
             <Link
               key={i}
               to={q.to}
-              className="group relative overflow-hidden bg-white border border-slate-100 rounded-2xl p-4 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200"
+              className="dashboard-quick-card"
+              title={q.desc}
             >
-              <div className={`w-10 h-10 rounded-xl bg-gradient-to-br ${q.color} text-white flex items-center justify-center mb-3 group-hover:scale-110 transition-transform duration-200`}>
+              <div className={`dashboard-quick-icon bg-gradient-to-br ${q.color}`}>
                 <q.icon size={18} />
               </div>
-              <div className="font-bold text-slate-800 text-sm">{q.label}</div>
-              <div className="text-xs text-slate-400 mt-0.5">{q.desc}</div>
-              <ChevronRight size={14} className="absolute top-4 right-4 text-slate-300 group-hover:text-slate-500 transition" />
+              <div className="dashboard-quick-label">{q.label}</div>
+              <div className="dashboard-quick-desc">{q.desc}</div>
             </Link>
           ))}
         </div>
@@ -1432,18 +1455,18 @@ export default function Dashboard() {
             <h2 className="font-display text-lg font-extrabold text-slate-800">My Learning</h2>
             <span className="text-xs font-semibold text-slate-400">One place for every enrollment</span>
           </div>
-          <div className="mb-6 grid gap-3 sm:grid-cols-3">
-            <Link to="/student/courses" className="rounded-2xl border border-violet-100 bg-violet-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+          <div className="mb-6 grid grid-cols-3 gap-2 sm:gap-3" aria-label="My learning summary">
+            <Link to="/student/courses" className="min-w-0 rounded-2xl border border-violet-100 bg-violet-50 p-3 transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4">
               <BookOpen size={19} className="text-violet-600" />
               <div className="mt-3 text-2xl font-black text-violet-800">{courseEnrollments.length}</div>
               <div className="text-xs font-bold text-violet-700">Courses</div>
             </Link>
-            <Link to="/student/power-batch" className="rounded-2xl border border-fuchsia-100 bg-fuchsia-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+            <Link to="/student/power-batch" className="min-w-0 rounded-2xl border border-fuchsia-100 bg-fuchsia-50 p-3 transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4">
               <Rocket size={19} className="text-fuchsia-600" />
               <div className="mt-3 text-2xl font-black text-fuchsia-800">{powerBatchEnrollments.length}</div>
               <div className="text-xs font-bold text-fuchsia-700">Power Batch</div>
             </Link>
-            <Link to="/student/test-series" className="rounded-2xl border border-emerald-100 bg-emerald-50 p-4 transition hover:-translate-y-0.5 hover:shadow-sm">
+            <Link to="/student/test-series" className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50 p-3 transition hover:-translate-y-0.5 hover:shadow-sm sm:p-4">
               <ClipboardList size={19} className="text-emerald-600" />
               <div className="mt-3 text-2xl font-black text-emerald-800">{testSeriesEnrollments.length}</div>
               <div className="text-xs font-bold text-emerald-700">Test Series</div>
@@ -1676,6 +1699,7 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+      <HomeSignature />
     </div>
   );
 }

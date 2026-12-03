@@ -19,6 +19,7 @@ import { isIdentityVerified } from '../services/identityVerification.service.js'
 import SkillModuleEnrollment from '../models/SkillModuleEnrollment.js';
 import SkillSectionEnrollment from '../models/SkillSectionEnrollment.js';
 import { generateReportCardPDF } from '../services/reportCard.js';
+import { isEnrollmentActive } from '../utils/vodSubscriptionAccess.js';
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 const makeSlug = (title) =>
@@ -638,6 +639,7 @@ export const publicGetTest = asyncHandler(async (req, res) => {
     res.status(401); throw new Error('Login required to access this test');
   }
   await assertSkillTestAccess(test, user);
+  if (test.course && user?.role !== 'admin' && !isEnrollmentActive(await Enrollment.findOne({ student: user?._id, course: test.course }))) return res.status(403).json({ message: 'Your course access is not active. Check pending installments in My Subscription.' });
 
   if (user && user.role !== 'admin' && test.attemptsAllowed > 0) {
     const previousAttemptCount = await TestAttempt.countDocuments({
@@ -773,6 +775,7 @@ export const submitAttempt = asyncHandler(async (req, res) => {
   if (!test) { res.status(404); throw new Error('Test not found'); }
 
   await assertSkillTestAccess(test, req.user);
+  if (isCourseTest && req.user.role !== 'admin' && !isEnrollmentActive(await Enrollment.findOne({ student: req.user._id, course: test.course }))) return res.status(403).json({ message: 'Your course access is not active.' });
   assertStudentTestAvailability(test, req.user);
 
   if (!isCourseTest && test.testType === 'infinite_practice') {
@@ -1157,7 +1160,11 @@ export const getCourseTests = asyncHandler(async (req, res) => {
   let isEnrolled = false;
   if (user) {
     const enrollment = await Enrollment.findOne({ student: user._id, course: courseId });
-    isEnrolled = !!enrollment;
+    isEnrolled = user.role === 'admin' || isEnrollmentActive(enrollment);
+  }
+  if (!isEnrolled && !course.isFree) {
+    const preview = (test) => { const row = test?.toObject ? test.toObject() : { ...test }; delete row.questions; delete row.pdfUrl; delete row.solutionPdfUrl; delete row.videoSolutionUrl; return row; };
+    return res.json({ standaloneTests: (course.standaloneTests || []).map(preview), testSeries: (course.testSeries || []).map((series) => ({ ...series.toObject(), tests: (series.tests || []).map((item) => ({ ...item.toObject(), test: preview(item.test) })) })), isEnrolled: false });
   }
 
   res.json({

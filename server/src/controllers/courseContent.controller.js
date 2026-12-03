@@ -23,6 +23,7 @@ export const getLearningContent = asyncHandler(async (req, res) => {
       await autoResumeEnrollmentIfNeeded(enrolled);
     }
     if (!isEnrollmentActive(enrolled)) {
+      if (enrolled?.emiAgreement && enrolled.emiLockAt && new Date(enrolled.emiLockAt) <= new Date()) return res.status(403).json({ code: 'EMI_ACCESS_LOCKED', message: 'Course access is locked because an installment is pending. Pay the next installment from My Subscription to continue.' });
       res.status(403);
       throw new Error(enrolled?.accessMode === 'subscription'
         ? 'Your VOD access has expired. Please activate a Monthly or Quarterly subscription to continue.'

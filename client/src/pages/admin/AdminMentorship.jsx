@@ -127,7 +127,7 @@ export default function AdminSession() {
       const [settingsRes, coursesRes, categoriesRes] = await Promise.all([
         api.get('/ace-track/mentorship/settings/all'),
         api.get('/courses?includeUnpublished=true').catch(() => api.get('/courses')),
-        api.get('/categories').catch(() => ({ data: [] }))
+        api.get('/categories/admin').catch(() => ({ data: [] }))
       ]);
       setSettingsList(settingsRes.data);
       setCourses(coursesRes.data);

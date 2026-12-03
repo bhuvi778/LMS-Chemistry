@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play, Pause, Volume2, VolumeX, Maximize, Minimize, Loader2, RotateCcw, RotateCw } from 'lucide-react';
 import VideoWatermark from './VideoWatermark.jsx';
+import BrandLogo from './BrandLogo.jsx';
 
 export default function SecureYTPlayer({ url, title, onPlayStateChange, onCompleted, watermarkText = '' }) {
   const containerRef = useRef(null);
@@ -246,7 +247,7 @@ export default function SecureYTPlayer({ url, title, onPlayStateChange, onComple
       {/* Custom Premium Player Header */}
       <div className="absolute top-0 inset-x-0 h-14 bg-gradient-to-b from-black/80 to-transparent z-20 flex items-center px-4 justify-between pointer-events-none opacity-100 sm:opacity-0 sm:group-hover/player:opacity-100 transition-opacity duration-300">
         <div className="flex items-center gap-2">
-          <img src="/logo-light.png" alt="" className="h-5 w-auto object-contain" />
+          <BrandLogo dark alt="" className="h-5 w-auto object-contain" />
           <span className="text-white text-xs font-bold truncate max-w-[250px] sm:max-w-md">{title}</span>
         </div>
         <span className="px-2 py-0.5 rounded bg-brand-500 text-[9px] text-white font-extrabold tracking-widest uppercase">AcePlayer</span>

@@ -11,7 +11,7 @@ const campaignSchema = new mongoose.Schema(
     targetCourseId: { type: mongoose.Schema.Types.ObjectId, ref: 'Course', default: null },
     targetAudience: {
       type: String,
-      enum: ['', 'power_batch', 'vod_batch', 'test_series', 'vedic_math', 'chem_lab', 'ai_classroom'],
+      enum: ['', 'power_batch', 'vod_batch', 'test_series', 'vedic_math', 'chem_lab', 'ai_classroom', 'ace_premium', 'ace2rewise'],
       default: '',
     },
     showBuyButton: { type: Boolean, default: false },

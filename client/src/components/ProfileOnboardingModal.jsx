@@ -67,7 +67,7 @@ export default function ProfileOnboardingModal({ user, onSaved, onLogout }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-slate-950/80 p-4 backdrop-blur-md">
-      <div className="my-8 w-full max-w-2xl overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Complete your learning profile" className="my-8 w-full max-w-2xl overflow-hidden rounded-3xl border border-slate-100 bg-white shadow-2xl">
         <div className="h-2 bg-gradient-to-r from-brand-500 via-indigo-500 to-purple-500" />
         <div className="relative p-6 sm:p-8">
           <div className="text-center">

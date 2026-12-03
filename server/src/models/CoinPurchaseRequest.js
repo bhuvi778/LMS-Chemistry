@@ -1,3 +1,4 @@
+import { whatsappPurchaseHooks } from '../services/whatsappPurchaseHooks.js';
 import mongoose from 'mongoose';
 
 const coinPurchaseRequestSchema = new mongoose.Schema(
@@ -32,5 +33,7 @@ const coinPurchaseRequestSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+whatsappPurchaseHooks(coinPurchaseRequestSchema, { paidValues: ['approved'], amountField: 'amountPaid' });
 
 export default mongoose.model('CoinPurchaseRequest', coinPurchaseRequestSchema);

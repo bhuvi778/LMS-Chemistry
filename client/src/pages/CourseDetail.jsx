@@ -2,11 +2,12 @@ import { useEffect, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import api from '../api/client.js';
+import CourseInstallments from '../components/CourseInstallments.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 import toast from 'react-hot-toast';
 import SecureAceVideo from '../components/SecureAceVideo.jsx';
-import { getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
-import { getCheckoutPricing } from '../utils/pricing.js';
+import { reportRazorpayFailure, getRazorpayLogoUrl, loadRazorpayCheckout } from '../utils/razorpay.js';
+import { getCheckoutPricing, getCoinRedemption } from '../utils/pricing.js';
 import {
   Check,
   Clock,
@@ -672,6 +673,7 @@ export default function CourseDetail() {
         };
         const checkout = new window.Razorpay(options);
         checkout.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
           toast.error(`Mandate setup failed: ${response.error?.description || 'Unknown error'}`);
           setBusy(false);
         });
@@ -735,6 +737,7 @@ export default function CourseDetail() {
 
       const rzp = new window.Razorpay(options);
       rzp.on('payment.failed', (response) => {
+          reportRazorpayFailure(response);
         toast.error(`Payment failed: ${response.error?.description || 'Unknown error'}`);
         setBusy(false);
       });
@@ -991,6 +994,7 @@ export default function CourseDetail() {
                 })}
               </div>
 
+              <CourseInstallments course={course} planType={selectedPlan} enrollment={enrollment} onPaid={() => nav(`/student/learn/${course._id}`)} />
               {/* Features list for the selected plan */}
               {(() => {
                 const VOD_PLAN_FEATURES = [
@@ -1045,7 +1049,7 @@ export default function CourseDetail() {
                       {selectedPlan === 'batch' ? `${course.plans?.batch?.name || 'Starter Plan'} Features` : selectedPlan === 'pro' ? `${course.plans?.pro?.name || 'Pro Plan'} Features` : `${course.plans?.infinity?.name || 'Infinity Plan'} Features`}
                     </div>
                     <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-2.5">
-                      {PLAN_FEATURES[selectedPlan].map((feat, fi) => (
+                      {[...PLAN_FEATURES[selectedPlan], ...(course.acePremium?.enabled ? [{ text: 'Ace Premium included', included: (course.acePremium.plans || []).includes(selectedPlan) }] : []), ...(course.mistakeBook?.enabled ? [{ text: '📓 Ace2Rewise Mistake Book · Unlimited', included: (course.mistakeBook.plans || ['batch', 'pro', 'infinity']).includes(selectedPlan) }] : [])].map((feat, fi) => (
                         <li key={fi} className="flex items-start gap-2.5 text-xs">
                           {feat.included ? (
                             <CheckCircle className="text-emerald-500 w-4 h-4 shrink-0 mt-0.5" />
@@ -1122,8 +1126,7 @@ export default function CourseDetail() {
                   let displayPrice = initialBaseAmt;
                   let coinDiscount = 0;
                   if (redeemCoins && user) {
-                    const maxCoinsNeeded = Math.floor(initialBaseAmt);
-                    const coinsToRedeem = Math.min(user.coins || 0, maxCoinsNeeded);
+                    const coinsToRedeem = getCoinRedemption(initialBaseAmt, user.coins);
                     coinDiscount = coinsToRedeem;
                     displayPrice = Math.max(0, initialBaseAmt - coinDiscount);
                   }
@@ -1276,6 +1279,7 @@ export default function CourseDetail() {
                           <div>
                             <p className="text-xs font-bold text-slate-800">Redeem Ace Coins</p>
                             <p className="text-[10px] text-slate-500 font-semibold">You have {user.coins} coins (≈ {user.coins} INR)</p>
+                            <p className="text-[10px] text-slate-500 font-semibold">Redeem up to 50% of the payable price after coupons.</p>
                           </div>
                         </div>
                         <input
@@ -1332,8 +1336,7 @@ export default function CourseDetail() {
                       let baseAmt = initialAmt;
                       let coinDiscount = 0;
                       if (redeemCoins && user.coins >= 250) {
-                        const maxCoinsNeeded = Math.floor(initialAmt);
-                        const coinsToRedeem = Math.min(user.coins || 0, maxCoinsNeeded);
+                        const coinsToRedeem = getCoinRedemption(initialAmt, user.coins);
                         coinDiscount = coinsToRedeem;
                         baseAmt = Math.max(0, initialAmt - coinDiscount);
                       }

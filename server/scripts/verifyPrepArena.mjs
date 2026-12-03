@@ -7,6 +7,7 @@ import InfinitePracticeUsage from '../src/models/InfinitePracticeUsage.js';
 import InfinitePracticeSession from '../src/models/InfinitePracticeSession.js';
 import Session from '../src/models/Session.js';
 import User from '../src/models/User.js';
+import LmsMembership from '../src/models/LmsMembership.js';
 
 const baseUrl = process.env.PREP_ARENA_TEST_URL || 'http://127.0.0.1:5001/api';
 const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/chemprep_lms';
@@ -53,6 +54,7 @@ try {
     process.env.JWT_SECRET || 'dev_secret',
     { expiresIn: '15m' },
   );
+  await LmsMembership.create({ student: testUser._id, trialStartedAt: new Date(), trialEndsAt: new Date(Date.now() + 3 * 86400000) });
   sessionRecord = await Session.create({
     userId: testUser._id,
     tokenHash: crypto.createHash('sha256').update(token).digest('hex'),
@@ -210,6 +212,7 @@ try {
   process.exitCode = 1;
 } finally {
   if (testUser?._id) {
+    await LmsMembership.deleteMany({ student: testUser._id }).catch(() => {});
     await InfinitePracticeUsage.deleteMany({ student: testUser._id }).catch(() => {});
     await InfinitePracticeSession.deleteMany({ student: testUser._id }).catch(() => {});
     await Session.deleteMany({ userId: testUser._id }).catch(() => {});

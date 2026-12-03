@@ -1,5 +1,5 @@
 import { Navigate, useLocation } from 'react-router-dom';
-import { Loader2 } from 'lucide-react';
+import LogoLoader from './LogoLoader.jsx';
 import { useAuth } from '../context/AuthContext.jsx';
 
 export default function ProtectedRoute({ children, adminOnly = false }) {
@@ -10,7 +10,7 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
   if (bootstrapping) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 size={32} className="animate-spin text-brand-600" />
+        <LogoLoader size={72} text="" label="Restoring your session" />
       </div>
     );
   }

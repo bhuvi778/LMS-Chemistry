@@ -1,6 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api/client.js';
+import SubscriptionShortcuts from '../../components/SubscriptionShortcuts.jsx';
 import {
   Users,
   BookOpen,
@@ -156,6 +157,8 @@ export default function AdminDashboard() {
         <h1 className="font-display text-3xl font-extrabold text-slate-900">Analytics Dashboard</h1>
         <p className="text-slate-500 text-sm mt-1">Real-time overview — Ace2Examz • {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
       </div>
+
+      <SubscriptionShortcuts admin />
 
       <div className="grid sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         {kpis.map((k, i) => (

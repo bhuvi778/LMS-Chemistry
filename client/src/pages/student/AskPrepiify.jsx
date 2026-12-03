@@ -44,7 +44,7 @@ const fallbackConfig = {
   "RemovePowerBy": false,
   "CompanyName": "FrillBot",
   "CustomDomain": "https://bot.frillbot.com",
-  "TalkToHumanEmail": "crack@ace2examz.in",
+  "TalkToHumanEmail": "hello@ace2examz.com",
   "DisplaySourceReferenceLink": false,
   "ChatbotStyle": {
     "ShadowOffsetX": 0,
